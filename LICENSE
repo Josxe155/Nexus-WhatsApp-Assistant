@@ -1,21 +1,28 @@
-MIT License
+LICENCIA NEXUS
+Versión 1.0 — diciembre de 2026
 
-Copyright (c) 2026 Alexander Alvarado
+Copyright (c) 2026 Alexander Alvarado.
+Todos los derechos reservados.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Alcance
+Esta licencia se aplica exclusivamente al código fuente, documentación y demás materiales originales de Nexus WhatsApp Assistant (NWA) cuyos derechos pertenezcan a Alexander Alvarado, salvo que un archivo indique expresamente otra licencia aplicable.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. Consulta pública
+El código se publica para su consulta y revisión. La visibilidad pública no constituye una autorización general para utilizar, copiar, ejecutar, modificar, adaptar, distribuir, sublicenciar, vender o desplegar el software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+3. Permisos
+Salvo los usos permitidos por la legislación aplicable y las funcionalidades que los términos de GitHub autorizan a sus usuarios (incluido visualizar y realizar forks dentro del servicio), cualquier uso de los materiales originales que requiera autorización del titular debe contar con su permiso previo y escrito. No se concede ninguna licencia sobre marcas, identidad visual o nombres comerciales de Nexus.
+
+4. Derechos de terceros
+Las dependencias, aportaciones y materiales de terceros conservan sus respectivas licencias y avisos de copyright. Esta licencia no restringe derechos concedidos por sus titulares ni modifica permisos relativos a versiones anteriormente distribuidas bajo otras licencias válidas.
+
+5. Conservación de avisos
+Toda copia autorizada deberá conservar los avisos de copyright, atribución y licencia aplicables. No se permite atribuirse la autoría del software original ni sugerir sin autorización que un proyecto derivado es oficial o está respaldado por Nexus.
+
+6. Garantías y responsabilidad
+En la medida permitida por la ley, el software se ofrece tal cual, sin garantías expresas ni implícitas. El titular no se responsabiliza de daños derivados de su uso, salvo en los casos en que la ley disponga lo contrario.
+
+7. Solicitudes de autorización
+Los permisos adicionales deben solicitarse al titular a través de los canales oficiales del proyecto.
+
+Esta es una licencia de código visible con derechos reservados; no es una licencia de código abierto.
