@@ -7,7 +7,7 @@ const { respond, hasMedia, describeStoredMedia } = require('../services/nwa-chat
 const { sendVoiceReply } = require('../services/voice');
 const { imageRequest, sendGeneratedImage } = require('../services/image-generation');
 const { isReminderRequest }=require('../services/reminders');
-const { parseContactIntent,handleContactApproval }=require('../services/contact-approval');
+const { parseContactIntent,handleContactApproval,requestContactFromPeer }=require('../services/contact-approval');
 const { parseAction,executeAction,maybeReact }=require('../services/chat-actions');
 const { parseWebSearch,buscarWeb }=require('../services/web-search');
 const { snapshot:healthSnapshot }=require('../services/health');
@@ -138,10 +138,11 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     if (await isChatMuted(chatId) || (!manualInvocation&&!await isChatbotEnabled())) return;
     const enabled=async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId);
     if(!liveAction&&(parseContactIntent(prompt)||isReminderRequest(prompt)||parseAction(prompt)))return;
-    if(liveAction&&await handleContactApproval({message,text:prompt,sock,chatId,owner,reply,registerSent,canSend:async jid=>!await isChatMuted(jid)}))return;
+    if(liveAction&&message.key.fromMe&&await handleContactApproval({message,text:prompt,sock,chatId,owner,reply,registerSent,canSend:async jid=>!await isChatMuted(jid)}))return;
     const action=parseAction(prompt);
     if(action){
       if(!liveAction)return;
+      if(['contact-request','contact-request-followup'].includes(action.type)&&typeof requestContactFromPeer==='function'&&await requestContactFromPeer({action,chatId,message,sock,resolveOwnerDestination,registerSent,reply}))return;
       return await executeAction({action,chatId,message,sock,owner,canRecall,enabled,reply,registerSent,notifyOwner});
     }
     if(reminderService&&liveAction&&(!message.key.fromMe||selfChat)){

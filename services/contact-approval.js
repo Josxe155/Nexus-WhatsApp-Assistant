@@ -7,6 +7,7 @@ const bare=j=>String(j||'').replace(/:\d+@/,'@');
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 const phone=s=>{const p=String(s||'').replace(/[+\s()-]/g,'');return /^\d{8,15}$/.test(p)?p:null;};
 const pending=new Map();
+const peerPending=new Map(),peerRecent=new Map();let peerGlobal=[];
 function isSelf(sock,jid){
  return /^\d+@(?:s\.whatsapp\.net|lid)$/.test(bare(jid))&&[sock?.user?.id,sock?.user?.lid].filter(Boolean).map(bare).includes(bare(jid));
 }
@@ -39,11 +40,32 @@ function quoteId(message){
 function isContactConfirmation({message,text,sock,chatId,adminAuthorized=false,now=Date.now()}){
  if(!message?.key?.fromMe||!(isSelf(sock,chatId)||adminAuthorized))return false;
  const p=pending.get(bare(chatId));
+ const peer=peerPending.get(quoteId(message));
+ if(adminAuthorized&&peer?.group===bare(chatId)&&peer.expiresAt>now)return /^(?:ok(?:\s+\+?[\d ()-]+)?|okay|si|confirmo|no|no quiero|cancelar|cancela)[.! ]*$/.test(norm(text));
  if(!p||p.expiresAt<=now||p.id!==quoteId(message))return false;
  return /^(?:ok|okay|si|confirmo|no|no quiero|cancelar|cancela)[.! ]*$/.test(norm(text));
 }
 async function handleContactApproval({message,text,sock,chatId,owner,reply,registerSent=()=>{},canSend=async()=>true,adminAuthorized=false,now=Date.now()}){
  const current=bare(chatId);
+ const peer=peerPending.get(quoteId(message));
+ if(adminAuthorized&&peer?.group===current&&isContactConfirmation({message,text,sock,chatId,adminAuthorized,now})){
+   if(/^(?:no|cancel)/.test(norm(text))){
+    peerPending.delete(quoteId(message));await reply('Solicitud rechazada. No se compartió ningún contacto.');return true;
+   }
+   const supplied=String(text||'').match(/^ok\s+(\+?[\d ()-]+)[.! ]*$/i);
+   const number=peer.number||phone(supplied?.[1]);
+   const card=safeCard(peer.name,number);
+   if(!card){await reply('No consta un número autorizado. Cita la solicitud original y responde OK +número, solo si tienes consentimiento para compartir ese contacto.');return true;}
+   peerPending.delete(quoteId(message));
+   if(!await canSend(peer.requester)){await reply('El destinatario ya no está habilitado. No compartí el contacto.');return true;}
+   try{
+    const result=await sock.sendMessage(peer.requester,{contacts:card});
+    if(!result?.key?.id)throw Error('No confirmado');
+    registerSent(peer.requester,result.key.id,'contact');
+    await reply('✅ WhatsApp aceptó la tarjeta autorizada para '+peer.requester+'.');
+   }catch{await reply('El envío no se pudo confirmar. No lo repetiré automáticamente.');}
+   return true;
+ }
  if(isContactConfirmation({message,text,sock,chatId,adminAuthorized,now})){
    const p=pending.get(current);
    pending.delete(current); // consumo atómico en el proceso, antes de cualquier await.
@@ -79,4 +101,33 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
  return true;
 }
 function ownNumberEquals(sock,jid){return [sock?.user?.id,sock?.user?.lid].filter(Boolean).map(bare).includes(jid);}
-module.exports={parseContactIntent,isContactConfirmation,handleContactApproval};
+
+async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDestination,registerSent=()=>{},reply,now=Date.now()}){
+ if(!['contact-request','contact-request-followup'].includes(action?.type))return false;
+ if(!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(bare(chatId))||message?.key?.fromMe||isSelf(sock,chatId))return false;
+ if(action.type==='contact-request-followup'){
+   const active=[...peerPending.values()].some(p=>p.requester===chatId&&p.expiresAt>now);
+   await reply(active?'Ya solicité la autorización al propietario. Espera su decisión.':'Indica qué contacto quieres solicitar para pedir autorización al propietario.');return true;
+ }
+ const name=String(action.name||'').trim(),reason=String(action.reason||'').replace(/[\r\n]+/g,' ').slice(0,200);
+ if(!name||name.length>80||/[\r\n:;\\]/.test(name)){await reply('Indica el nombre del contacto que solicitas.');return true;}
+ peerGlobal=peerGlobal.filter(t=>now-t<600000);
+ for(const [id,p] of peerPending)if(p.expiresAt<=now)peerPending.delete(id);
+ if(peerGlobal.length>=6||peerPending.size>=20||now-(peerRecent.get(chatId)||0)<600000){
+  await reply('Ya hay una solicitud reciente o el sistema está ocupado. Espera la autorización.');return true;
+ }
+ const dest=await resolveOwnerDestination?.(sock);
+ if(!dest||!/^\d+(?:-\d+)?@g\.us$/.test(dest)){await reply('No puedo solicitar la autorización al propietario en este momento.');return true;}
+ if(peerGlobal.length>=6||peerPending.size>=20||now-(peerRecent.get(chatId)||0)<600000){await reply('Ya hay una solicitud reciente. Espera la autorización.');return true;}
+ peerRecent.set(chatId,now);if(peerRecent.size>256)peerRecent.delete(peerRecent.keys().next().value);peerGlobal.push(now);
+ const number=numberFor(name,aliases().contactos).number;
+ try{
+   const sent=await sock.sendMessage(dest,{text:'🔐 *Solicitud de contacto*\nSolicitante: '+chatId+'\nContacto solicitado: '+name+'\nMotivo: '+(reason||'No indicado')+'\n'+(number?'Tarjeta propuesta: +'+number+'\nResponde OK citando este mensaje para autorizar.':'No tengo un número previamente autorizado. Cita este mensaje y responde OK +número para proporcionar y autorizar ese contacto.')+'\nResponde NO para rechazar. Autoriza solo si tienes permiso de compartir ese número. Caduca en cinco minutos.'});
+   if(!sent?.key?.id)throw Error('No confirmado');
+   peerPending.set(sent.key.id,{group:dest,requester:chatId,name,number,expiresAt:now+5*60_000});
+   registerSent(dest,sent.key.id,'text');
+   await reply('Envié la solicitud al propietario. No compartiré el contacto sin su autorización.');
+ }catch{await reply('No pude confirmar la solicitud al propietario. No la repetiré automáticamente.');}
+ return true;
+}
+module.exports={parseContactIntent,isContactConfirmation,handleContactApproval,requestContactFromPeer};

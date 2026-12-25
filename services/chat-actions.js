@@ -5,11 +5,25 @@ const privateChat=jid=>/^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(String(jid
 const normalize=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 const clean=s=>String(s||'').trim();
 const bare=jid=>String(jid||'').replace(/:\d+@/,'@');
+function parsePollBody(value){
+ const body=clean(value);
+ const piped=body.split('|').map(clean).filter(Boolean);
+ if(piped.length>1)return {type:'poll',question:piped[0],options:piped.slice(1)};
+ let question='',choices='';
+ const explicit=body.match(/^(.+?[?:])\s*(.+)$/s);
+ if(explicit){question=explicit[1].replace(/:$/,'').trim();choices=explicit[2];}
+ else{
+  const simple=body.match(/^[¿¡]?\s*((?:qu[eé]|cu[aá]l)\s+(?:prefieres|eliges|elegir[ií]as|te gusta m[aá]s|te parece mejor))\s*[,:\s]+\s*(.+)$/iu);
+  if(simple){question='¿'+simple[1].replace(/^[¿¡]/,'')+'?';choices=simple[2];}
+ }
+ const options=choices.split(/\s*(?:,|;|\s+o\s+|\s+u\s+|\s+vs\.?\s+|\s+versus\s+)\s*/iu).map(x=>clean(x).replace(/[?!.]+$/,'').trim()).filter(Boolean);
+ return {type:'poll',question:question||body,options};
+}
 function parseAction(value){
- const text=clean(value), n=normalize(text);
+ const text=clean(value).replace(/^(?:(?:ah ya|oye nexus|@?nexus|entonces|por favor)[,.:!\s]+)+/i,''), n=normalize(text);
  if(!text)return null;
  const poll=text.match(/^[¿¡]?(?:(?:puedes|podr[ií]as|quiero que)\s+)?(?:crea(?:r|s)?|haz(?:me)?|hacer|hagas|realiza(?:r)?|manda|env[ií]a)\s+(?:una\s+)?encuesta\s*(?:sobre\s+|de\s+|:\s*)?([\s\S]*)$/i);
- if(poll){const parts=poll[1].split('|').map(clean).filter(Boolean);return {type:'poll',question:parts[0]||'',options:parts.slice(1)};}
+ if(poll)return parsePollBody(poll[1]);
  const react=text.match(/^[¿¡]?\s*(?:(?:puedes|podr[ií]as|quiero que|necesito que)\s+)?(?:reacciona(?:r|s)?|reaccione(?:s)?|pon(?:le)?\s+una\s+reacci[oó]n|a[nñ]ade\s+una\s+reacci[oó]n)\b([\s\S]*)$/iu);
  if(react){
    const rest=clean(react[1]).replace(/[?!.]+$/,'');
@@ -23,7 +37,12 @@ function parseAction(value){
  if(edit)return {type:'edit',text:clean(edit[1])};
  const card=text.match(/^(?:comparte|env[ií]a|manda)\s+(?:una\s+)?(?:tarjeta\s+de\s+)?contacto\s+(.+)$/i);
  if(card){const [name,number]=card[1].split('|').map(clean);return {type:'contact',name,number};}
- if(/^(?:p[aá]same|dame|env[ií]ame|comparte|manda|envia)(?:\s+(?:el|la))?\s+(?:contacto|n[uú]mero)\s+de\s+.+$/i.test(n))return {type:'contact-request'};
+ if(/^[¿¡]?(?:pidele|pide|solicita)\s+(?:la\s+)?autorizacion[.!? ]*$/.test(n))return {type:'contact-request-followup'};
+ const request=text.match(/^[¿¡]?\s*(?:(?:puedes|podr[ií]as)\s+)?(?:p[aá]same|dame|env[ií]ame|comp[aá]rteme|comparte|manda|env[ií]a)\s+(?:(?:el|la)\s+)?(?:contacto|n[uú]mero)(?:\s+contacto)?\s+de\s+(.+)$/iu);
+ if(request){
+   const [name,...why]=request[1].replace(/[?!.]+$/,'').split(/\s+por(?:que)?\s+/i);
+   return {type:'contact-request',name:clean(name),reason:clean(why.join(' por '))};
+ }
  if(/^(?:muestra|lee|dime|consulta|verifica)\s+(?:la\s+)?ubicacion(?:\s+(?:citada|que te comparti|exacta))?[.!?]?$/i.test(n))return {type:'location'};
  return null;
 }
@@ -77,7 +96,7 @@ async function executeAction({action,chatId,message,sock,owner=false,canRecall=(
    const q=action.question;
    const options=[...new Set(action.options.map(clean))];
    if(!q||q.length>200||options.length<2||options.length>6||options.some(x=>x.length>60)){
-      await reply('Escribe, por ejemplo: crea una encuesta de ¿Qué prefieres? | Opción 1 | Opción 2 (de 2 a 6 opciones).');return true;
+      await reply('Indica una pregunta y entre dos y seis opciones. Por ejemplo: «crea una encuesta de qué prefieres, gato o perro».');return true;
    }
    content={poll:{name:q,values:options,selectableCount:1}};
  }else if(action.type==='reaction'){
