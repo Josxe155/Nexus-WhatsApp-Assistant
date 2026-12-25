@@ -31,11 +31,11 @@ function startHeartbeat({getDb,logger=console,interval=300000,notify=null,canNot
     });
     if(result.committed&&result.snapshot.val()?.claimedAt===now){
      const recovered=s.disconnectedAt?'\nÚltima desconexión observada: '+new Date(s.disconnectedAt).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})+(s.disconnectCode?' (código '+s.disconnectCode+')':' (sin código confirmado)'):'';
-     try{await notify('💓 *Nexus | Estado de salud*\nKataBump: proceso activo\nWhatsApp: conectado\nFirebase: operativo\nTiempo activo: '+Math.floor(s.uptimeSeconds/60)+' min'+recovered);}catch{logger.warn?.('[NWA] Aviso privado de salud sin confirmación; no se reintenta.');}
+     try{await notify('💓 *Nexus | Estado de salud*\nKataBump: proceso activo\nWhatsApp: conectado\nFirebase: operativo\nTiempo activo: '+Math.floor(s.uptimeSeconds/60)+' min'+recovered);}catch{logger.warn?.('[Salud] Aviso al registro privado sin confirmación; no se reintenta.');}
     }
    }
-   logger.info?.('[NWA] Heartbeat: '+(connected?'WhatsApp conectado':'WhatsApp desconectado')+' | Firebase OK | RSS '+s.memoryMiB+' MiB.');
-  }catch{lastError=true;logger.warn?.('[NWA] Heartbeat: no se pudo registrar el estado en Firebase.');}
+   logger.info?.('[Salud] Heartbeat: '+(connected?'WhatsApp conectado':'WhatsApp desconectado')+' | Firebase OK | RSS '+s.memoryMiB+' MiB.');
+  }catch{lastError=true;logger.warn?.('[Salud] Heartbeat: no se pudo registrar el estado en Firebase.');}
   finally{busy=false;if(dirty){dirty=false;void tick();}}
  };
  runTick=tick;void tick();

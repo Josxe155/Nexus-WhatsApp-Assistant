@@ -83,13 +83,14 @@ async function printBanner() {
   const status = (text) => text
     .replace(/\bOK\b/g, paint('32', 'OK'))
     .replace(/no instalado|sin respuesta/g, (m) => paint('33', m));
-  const row = (label, value) => wrap(value, columns && columns - 18)
-    .map((part, i) => `${bar('│')} ${(i ? '' : label).padEnd(16)}${status(part)}`);
-  const title = wrap(`Nexus Assistant${version()}`, columns && columns - 3)
+  const row = (label, value) => wrap(value, columns && columns - 21)
+    .map((part, i) => `${bar('│')} ${(i ? '' : label).padEnd(19)}${status(part)}`);
+  const title = wrap(`NEXUS WHATSAPP ASSISTANT${version()}`, columns && columns - 3)
     .map((part, i) => `${bar(i ? '│ ' : '╭─')} ${part}`);
   console.log([
     ...title,
-    ...row('Runtime', `Node ${process.versions.node}`),
+    ...row('Runtime', `Node.js ${process.versions.node}`),
+    ...row('Dispositivo', 'Nexus'),
     ...row('Motor multimedia', `ffmpeg: ${ffmpeg}`),
     `${bar('├─')} Configuración`,
     ...row('Grupos', groupsText()),

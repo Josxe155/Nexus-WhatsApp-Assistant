@@ -23,11 +23,12 @@ function message(id, chat = firstChat, time = Date.now()) {
 }
 
 async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler, menuHandler } = {}) {
-  const { makeEventBuffer, proto } = await import('@whiskeysockets/baileys');
+  const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
   let reconnect;
   let socket;
+  let socketOptions;
   const handled = [];
   const aiHandled = [];
   const limitChecks = [];
@@ -48,7 +49,8 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
   };
   const baileys = {
     proto,
-    default() {
+    default(options) {
+      socketOptions = options;
       socket = {
         user: {id:'999@s.whatsapp.net'}, ev: makeEventBuffer({ debug: noop, trace: noop, warn: noop }), ws: new EventEmitter(),
         sendMessage(jid, content) { sent.push({ socket: this, jid, content }); },
@@ -62,7 +64,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
       };
       return socket;
     },
-    Browsers: { ubuntu: noop },
+    Browsers,
     DisconnectReason: { connectionLost: 408, loggedOut: 401, restartRequired: 515 },
     makeCacheableSignalKeyStore: noop,
     useMultiFileAuthState: async () => ({ state: { creds: { registered: linked } }, saveCreds: noop }),
@@ -168,6 +170,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     reopenAfter,
     startTime,
     get socket() { return socket; },
+    get socketOptions() { return socketOptions; },
     async deliver(type, ...messages) {
       socket.ev.emit('messages.upsert', { messages, type });
       await idle();
@@ -355,6 +358,7 @@ test('pide el código de vinculación cuando WhatsApp está listo y una sola vez
   await qrReady(bot);
   assert.deepEqual(bot.pairingRequests, ['50212345678']);
   assert.ok(bot.output.includes('\nCódigo de vinculación: ABCD-EFGH'));
+  assert.ok(bot.infos.every(line => !line.includes('ABCD-EFGH')));
 });
 
 test('si falla pedir el código lo vuelve a intentar sin esperar a otra conexión', async () => {
@@ -379,7 +383,7 @@ test('cuando el código vence avisa y el siguiente sale sin esperar más cada ve
     await qrReady(bot);
     bot.socket.ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { statusCode: 408 } } });
     await idle();
-    assert.ok(bot.output.at(-1).includes('El código ABCD-EFGH ya no sirve'));
+    assert.ok(bot.output.at(-1).includes('El código anterior ya no sirve'));
     assert.equal(bot.timers.at(-1).ms, 5000);
     bot.timers.at(-1).fn();
     await idle();
@@ -535,4 +539,12 @@ test('help y ayuda se enrutan al chatbot, no al menú de stickers',async()=>{
  }
  assert.deepEqual(called,['#help','#ayuda']);
  assert.equal(bot.sent.filter(x=>x.content?.text==='*Nexus* Ayuda chatbot').length,2);
+});
+
+test('el nombre de registro es Nexus y conserva el cliente web base', async () => {
+  const { Browsers } = await import('@whiskeysockets/baileys');
+  const bot = await startBot();
+  assert.deepEqual(Array.from(bot.socketOptions.browser), ['Nexus', ...Browsers.ubuntu('Chrome').slice(1)]);
+  assert.ok(bot.infos.some(line => line.includes('Dispositivo configurado: Nexus')));
+  assert.ok(bot.infos.some(line => line.includes('Bot Conectado')));
 });

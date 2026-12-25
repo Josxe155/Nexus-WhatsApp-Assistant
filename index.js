@@ -636,9 +636,12 @@ async function connectToWhatsApp() {
     const version = await waVersion(baileys, fetchLatestBaileysVersion);
     let opened = false;
 
+    const linked = isLinked(state.creds);
+    const browser = ['Nexus', ...Browsers.ubuntu('Chrome').slice(1)];
+    logger.info('[WhatsApp] Dispositivo configurado: Nexus | ' + (linked ? 'sesión guardada; conectando.' : 'sin sesión; esperando vinculación.'));
     const currentSock = makeWASocket({
       ...(version ? { version } : {}),
-      browser: Browsers.ubuntu('Chrome'),
+      browser,
       logger: baileysLogger,
       fetchAgent: uploadAgent,
       auth: {
@@ -685,8 +688,8 @@ async function connectToWhatsApp() {
         console.log('Dura unos 2 minutos. Si vence, aquí sale otro.');
         console.log('No cierres el bot hasta que diga "Bot Conectado".');
         const startCmd = 'reinicia el servidor con npm start o node index.js';
-        console.log(`¿Código no válido? Revisa el número +${pairingNumber}. Para cambiarlo, cierra con Ctrl+C y ${startCmd}.`);
-        logger.info(`CÓDIGO DE VINCULACIÓN: ${code}`);
+        console.log(`¿Código no válido? Revisa el número configurado. Para cambiarlo, cierra con Ctrl+C y ${startCmd}.`);
+        logger.info('[WhatsApp] Código de vinculación generado. Pendiente de autorización en el teléfono.');
       } catch (e) {
         logger.warn(`No se pudo pedir el código (${e.message}). Reintentando en 5 segundos.`);
         setTimeout(() => {
@@ -713,8 +716,10 @@ async function connectToWhatsApp() {
         const code = error?.output?.statusCode ?? error?.data?.reason ?? error?.statusCode;
         updateConnection(false,code);
         const loggedOut = code === DisconnectReason.loggedOut;
-        logger.warn(`Conexión cerrada. Código: ${code}. Detalle: ${error?.message || 'sin detalle'}.`);
-        if (code === 403) logger.error('Código 403: WhatsApp suspendió este número.');
+        const disconnectMessage = `[WhatsApp] Conexión cerrada | código: ${code ?? 'desconocido'} | detalle: ${error?.message || 'sin detalle'}.`;
+        if (code === DisconnectReason.restartRequired) logger.info('[WhatsApp] Reinicio de conexión solicitado por WhatsApp; se conservará la sesión.');
+        else logger.warn(disconnectMessage);
+        if (code === 403) logger.error('[WhatsApp] Acceso rechazado (403). Revisa el estado de la cuenta en WhatsApp.');
         if (loggedOut) {
           activeSession = newCommandSession();
           wakeSession(session);
@@ -749,7 +754,7 @@ async function connectToWhatsApp() {
 
         if (pairingShown && !isLinked(state.creds)) {
           reconnectAttempts = 0;
-          if (pairingCode) console.log(`\nEl código ${pairingCode} ya no sirve. En unos segundos sale otro.`);
+          if (pairingCode) console.log('\nEl código anterior ya no sirve. En unos segundos sale otro.');
         }
         scheduleReconnect();
         currentSock.ev.flush();
@@ -764,8 +769,8 @@ async function connectToWhatsApp() {
         reconnectAttempts = 0;
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
         try { fs.unlinkSync(QR_FILE); } catch {}
-        logger.info('Bot Conectado');
-        logger.info('[NWA] IA solo en privados | memoria condicionada al modo y silencio | recados explícitos.');
+        logger.info('[WhatsApp] Bot Conectado | sesión activa.');
+        logger.info('[IA] Chat privado habilitado según el modo del propietario | memoria y recados sujetos a permisos.');
         // Sincroniza el estado visible una vez al conectar; el módulo evita reintentos repetidos.
         (async () => { try { await updateAssistantProfileStatus(currentSock, await isChatbotEnabled(), logger); } catch (error) { logger.warn(`No se pudo consultar el estado del chatbot para la biografía: ${error.message}`); } })();
         startTempCleaner();
@@ -811,7 +816,7 @@ process.on('uncaughtException', (e) => logger.error(`Uncaught Exception: ${e?.st
 installExitFlush();
 
 printBanner().finally(async () => {
-  console.log('Nexus Assistant | WhatsApp + Stickers + IA\n');
+  logger.info('[Inicio] Preparando Firebase, WhatsApp y servicios de Nexus.');
   try {
     await initializeFirebase();
     startHeartbeat({getDb:async()=>(await initializeFirebase()).rtdb,logger,canNotify:async()=>!!(activeSession.connected&&await adminGroup.destination(activeSession.sock)),notify:async text=>{
@@ -822,6 +827,7 @@ printBanner().finally(async () => {
       if(!sent?.key?.id)throw new Error('Aviso sin confirmación');
     }});
     reminderService.start();
+    logger.info('[Servicios] Recordatorios iniciados | salud interna: 5 min | aviso al registro: 5 h.');
     connectToWhatsApp();
     checkProviders(logger).catch(() => logger.warn('[IA] Diagnóstico de acceso no disponible.'));
   } catch (error) {

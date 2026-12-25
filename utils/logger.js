@@ -22,13 +22,12 @@ const logger = winston.createLogger({
     new winston.transports.Console({
       format: winston.format.combine(
         winston.format((info) => (info.fileOnly ? false : info))(),
-        winston.format.colorize(),
-        winston.format.timestamp({ format: 'HH:mm:ss' }),
-        winston.format.printf(({ level, message, timestamp, stack }) =>
-          stack
-            ? `[${timestamp}] ${level}: ${message}\n${stack}`
-            : `[${timestamp}] ${level}: ${message}`
-        )
+        winston.format.timestamp({ format: () => new Date().toISOString().slice(11, 19) + ' UTC' }),
+        winston.format.printf(({ level, message, timestamp, stack }) => {
+          const tag = ({ info: 'INFO', warn: 'AVISO', error: 'ERROR', debug: 'DEBUG' })[level] || level.toUpperCase();
+          const line = `[${timestamp}] [NEXUS] [${tag}] ${message}`;
+          return stack ? `${line}\n${stack}` : line;
+        })
       ),
     }),
   ],
