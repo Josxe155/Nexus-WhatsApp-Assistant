@@ -26,6 +26,7 @@ function serializeState(fn) {
 const mutedChatsCache = new Map();
 function boundMutedCache(){if(mutedChatsCache.size>1000)mutedChatsCache.delete(mutedChatsCache.keys().next().value);}
 const privacyCache = new Map();
+const spamPauseCache=new Map();
 let globalMemoryVersion=0;
 const chatMemoryVersions=new Map();
 
@@ -94,7 +95,32 @@ async function isPrivacyOptOut(chatId){
 }
 async function isChatMuted(chatId){
   const muted=await isOwnerMuted(chatId);
-  return muted||await isPrivacyOptOut(chatId);
+  return muted||await isPrivacyOptOut(chatId)||await isSpamPaused(chatId);
+}
+async function isSpamPaused(chatId){
+  if(isExemptContact(chatId))return false;
+  const key=safeKey(chatId),now=Date.now();
+  const cached=spamPauseCache.get(key);
+  if(cached&&cached.expiresAt>now)return cached.until>now;
+  const until=Number((await rtdb.ref('nexus/chatbot/spamPause/'+key).get()).val())||0;
+  spamPauseCache.set(key,{until,expiresAt:now+STATE_CACHE_MS});
+  if(spamPauseCache.size>1000)spamPauseCache.delete(spamPauseCache.keys().next().value);
+  return until>now;
+}
+async function pauseSpamChats(ids,until){
+  requireReady();
+  if(!Array.isArray(ids)||ids.length<1||ids.length>3||!ids.every(validOwnerConversationId)||!Number.isFinite(until)||until<=Date.now()||ids.some(id=>isExemptContact(id)))return false;
+  return serializeState(async()=>{
+    if(await getChatbotMode({awaitWrites:false})==='off')return false;
+    for(const id of ids)if(await isPrivacyOptOut(id)||await isOwnerMuted(id)||await isSpamPaused(id))return false;
+    for(const id of ids){
+      const key=safeKey(id);
+      await rtdb.ref('nexus/chatbot/spamPause/'+key).set(until);
+      spamPauseCache.set(key,{until,expiresAt:Date.now()+STATE_CACHE_MS});
+      chatMemoryVersions.set(key,(chatMemoryVersions.get(key)||0)+1);
+    }
+    return true;
+  });
 }
 async function setChatPrivacy(chatId,optOut){
   requireReady();
@@ -115,7 +141,11 @@ async function setChatMuted(chatId, muted) {
   return serializeState(async()=>{
     const ref = rtdb.ref(`nexus/mutedChats/${key}`);
     if (muted) await ref.set(true);
-    else await ref.remove();
+    else {
+      await ref.remove();
+      await rtdb.ref('nexus/chatbot/spamPause/'+key).remove();
+      spamPauseCache.set(key,{until:0,expiresAt:Date.now()+STATE_CACHE_MS});
+    }
     mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });
     boundMutedCache();
     chatMemoryVersions.set(key,(chatMemoryVersions.get(key)||0)+1);
@@ -269,7 +299,7 @@ async function getOwnerActivity() {
 
 module.exports = {
   getCallRejectMode, setCallRejectMode, recordOwnerActivity, getOwnerActivity, recordOwnerConversation, getOwnerConversationStats, getOwnerLabel, setOwnerLabel, recordBotReply, hasBotReplyProof, memoryAllowed, memoryToken,
-  initializeFirebase, isChatMuted, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
+  initializeFirebase, isChatMuted, isSpamPaused, pauseSpamChats, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
 };

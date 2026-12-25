@@ -102,6 +102,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './utils/tempCleaner': { startTempCleaner: noop },
     './services/owner-messenger': { observeOwner: async () => {} },
     './services/owner-conversations': require('../services/owner-conversations'),
+    './services/spam-protection': require('../services/spam-protection'),
     './services/call-policy': callPolicyFixture?{...require('../services/call-policy'),createCallPolicy:()=>callPolicyFixture}:require('../services/call-policy'),
     './services/owner-labels': {parseLabel:()=>null},
     './services/contact-names': {createContactNames:()=>({observe:noop,lookup:()=>null})},

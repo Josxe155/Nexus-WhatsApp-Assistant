@@ -17,6 +17,7 @@ const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
 const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats}=require('./services/owner-conversations');
 const {classifyCallPolicy,createCallPolicy}=require('./services/call-policy');
+const {createSpamProtection}=require('./services/spam-protection');
 const { parseContactIntent,isContactConfirmation,handleContactApproval }=require('./services/contact-approval');
 const { parseAction,executeAction }=require('./services/chat-actions');
 const { parseWebSearch }=require('./services/web-search');
@@ -29,7 +30,7 @@ const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./ser
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, getCallRejectMode, setCallRejectMode,
+  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, getCallRejectMode, setCallRejectMode, pauseSpamChats,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
@@ -169,6 +170,7 @@ let activeSession = newCommandSession();
 const adminGroup=createAdminGroup({getDb:async()=>(await initializeFirebase()).rtdb,logger});
 const resolveOwnerDestination=sock=>adminGroup.destination(sock);
 const callPolicy=createCallPolicy({getMode:getCallRejectMode,setMode:setCallRejectMode,logger});
+const spamProtection=createSpamProtection();
 const notifyOwner=(sock,event)=>baseNotifyOwner(sock,event,resolveOwnerDestination,rememberAssistantReply);
 const ownAudit=createOwnAudit({notify:notifyOwner});
 async function reminderDestination(sock,chatId){
@@ -411,6 +413,21 @@ async function handleMessage(message, session, live = false) {
     if(session===activeSession&&session.connected&&getSetting('private')!==false){
       const event=ownerConversationEvent(message,session.sock,{body,media:hasAssistantMedia(message),quotedBot:isNexusQuote(message,session.sock,chatId)});
       if(event&&typeof recordOwnerConversation==='function')void recordOwnerConversation(event).catch(()=>logger.warn('[Estadísticas] No se pudo registrar una interacción.'));
+    }
+  }
+  if(live&&!fromMe&&session===activeSession&&session.connected&&!chatId.endsWith('@g.us')&&typeof pauseSpamChats==='function'){
+    const hit=spamProtection.observe(message,{body,media:hasAssistantMedia(message)});
+    if(hit){
+      try{
+        if(await pauseSpamChats(hit.ids,hit.until)){
+          logger.warn('[Protección] Chat privado pausado temporalmente por '+hit.reason+'.');
+          if(await adminGroup.destination(session.sock)){
+            const notice=await adminGroup.send(session.sock,{text:'🛡️ *Nexus* Pausa automática del chatbot por '+hit.reason+' en '+chatId+' durante 10 minutos. Sin bloquear la cuenta ni borrar mensajes.'});
+            rememberAssistantReply(notice.key.remoteJid,notice.key.id,'text');
+          } 
+          return;
+        }
+      }catch{logger.warn('[Protección] No se confirmó la pausa por spam.');}
     }
   }
   const requestedCallMode=classifyCallPolicy(body);

@@ -15,6 +15,7 @@ test('entiende activación y desactivación explícitas en español',()=>{
  assert.equal(classifyCallPolicy('@nexus voy a jugar, quiero que rechaces cualquier llamada'),'reject');
  assert.equal(classifyCallPolicy('@Nexus, ya terminé de jugar'),'allow');
  assert.equal(classifyCallPolicy('#llamadas'),'status');
+ assert.equal(classifyCallPolicy('@nexus quiero que todas las llamadas sean rechazadas'),'reject');
  assert.equal(classifyCallPolicy('me gusta jugar'),null);
 });
 test('modo juego rechaza solo llamadas privadas identificadas, una vez y mientras está activo',async()=>{

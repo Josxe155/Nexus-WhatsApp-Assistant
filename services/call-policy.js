@@ -24,7 +24,7 @@ function isExemptContact(jid,{exceptions=loadExceptions(),resolve=mappedNumber}=
 }
 function classifyCallPolicy(text){
  const raw=String(text||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/^@?nexus[,:\s]+/,'').replace(/^[¿¡]|[?!.]+$/g,'').trim();
- if(/^(?:#juego (?:on|activar)|#llamadas (?:rechazar|off)|voy a jugar(?:[,; ].*)?|(?:activa|activar) (?:el )?modo (?:de )?juego|rechaza(?:r)? (?:todas |cualquier )?(?:las )?llamadas(?: entrantes)?)$/.test(raw))return 'reject';
+ if(/^(?:#juego (?:on|activar)|#llamadas (?:rechazar|off)|voy a jugar(?:[,; ].*)?|(?:activa|activar) (?:el )?modo (?:de )?juego|rechaza(?:r)? (?:todas |cualquier )?(?:las )?llamadas(?: entrantes)?|quiero que (?:todas las|las|cualquier) llamadas? (?:sean|sea|se) rechazad[ao]s?|quiero que rechaces (?:todas |cualquier )?(?:las )?llamadas(?: entrantes)?)$/.test(raw))return 'reject';
  if(/^(?:#juego (?:off|desactivar)|#llamadas (?:permitir|on)|ya (?:termine|deje) de jugar|(?:desactiva|desactivar) (?:el )?modo (?:de )?juego|(?:acepta|permite) (?:las )?llamadas|deja de rechazar (?:las )?llamadas)$/.test(raw))return 'allow';
  if(/^(?:#juego|#llamadas|estado de llamadas|estado del modo de juego)$/.test(raw))return 'status';
  return null;
@@ -32,11 +32,11 @@ function classifyCallPolicy(text){
 function createCallPolicy({getMode,setMode,load=loadExceptions,logger=console,now=()=>Date.now()}){
  const handled=new Map();
  async function command(action){
-  if(action==='status')return (await getMode()?'🎮 Modo de juego activo: se rechazan llamadas privadas verificadas, excepto contactos protegidos.':'📞 Llamadas normales: no se rechazan automáticamente.');
+  if(action==='status')return (await getMode()?'📵 Rechazo automático activo: se rechazan llamadas privadas verificadas, excepto contactos protegidos.':'📞 Llamadas normales: no se rechazan automáticamente.');
   if(action==='reject'&&!load())return 'No activé el rechazo: no pude verificar la lista privada de excepciones.';
   await setMode(action==='reject');
   logger.info?.('[Llamadas] Modo de juego '+(action==='reject'?'activado.':'desactivado.'));
-  return action==='reject'?'🎮 Modo de juego activado. Rechazaré las llamadas privadas identificadas, salvo tu contacto protegido. Las identidades desconocidas y las llamadas grupales no se rechazan. Cuando termines, di «@Nexus, ya terminé de jugar».':'📞 Modo de juego desactivado. Las llamadas vuelven a su comportamiento normal.';
+  return action==='reject'?'📵 Rechazo automático de llamadas activado. Rechazaré las llamadas privadas identificadas, salvo tu contacto protegido. Las identidades desconocidas y las llamadas grupales no se rechazan. Para volver a recibir llamadas, escribe «@Nexus, permite las llamadas» o «@Nexus, ya terminé de jugar».':'📞 Rechazo automático desactivado. Las llamadas vuelven a su comportamiento normal.';
  }
  async function onCalls(sock,calls,{isActive=()=>true}={}){
   if(typeof sock?.rejectCall!=='function'||!Array.isArray(calls)||!isActive())return;
