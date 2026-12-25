@@ -23,3 +23,13 @@ test('réplica exacta solo para insulto breve dirigido a Nexus, nunca cita o pre
  assert.equal(directRetort('¿Qué significa come mrd?',{directed:true,limitReached:true}),null);
  assert.equal(directRetort('«Come mrd»',{directed:true,limitReached:true}),null);
 });
+
+test('el tono se adapta por turno y no por identidad; texto y visión comparten la política',async()=>{
+ const {estiloConversacionalNexus}=await import('../src/modulos/personalidad.js');
+ const {construirGemini,construirOpenRouter}=await import('../src/apis/vision.js');
+ for(const part of ['CADA turno','ESTE chat','sea owner o no','si habla formal','si está bromeando','si está triste','cambia contigo','No cambies aleatoriamente','No imites agresividad'])assert.ok(estiloConversacionalNexus.includes(part),part);
+ const input={tipo:'imagen',buffer:Buffer.from('fixture'),mimeType:'image/png',pregunta:'Una mala noticia',conversational:true};
+ for(const prompt of [construirGemini(input).contents[0].parts[0].text,construirOpenRouter(input).messages[0].content[0].text]){
+   assert.ok(prompt.includes(estiloConversacionalNexus));assert.match(prompt,/idioma del mensaje actual/);assert.match(prompt,/Una mala noticia/);
+ }
+});
