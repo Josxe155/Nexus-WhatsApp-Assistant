@@ -8,7 +8,7 @@
 ![Licencia](https://img.shields.io/badge/Licencia-Nexus-6441A5)
 ![KataBump](https://img.shields.io/badge/Hosting-KataBump-1F2937)
 
-[Funciones](#-funciones) · [Grupos](#-protección-de-grupos) · [Instalación](#-instalación) · [Licencia](#-licencias)
+[Funciones](#-funciones) · [Grupos](#-protección-de-grupos) · [Instalación](#-instalación) · [Seguridad](#-seguridad-y-privacidad) · [Licencia](#-licencias)
 
 </div>
 
@@ -47,6 +47,39 @@ El chatbot automático y los demás comandos no responden en grupos. Se conserva
 
 Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión de Baileys, números privados, códigos de vinculación, archivos de configuración reales ni datos de usuarios.
 
+## 💬 Chatbot y modo de voz
+
+| Comando | Función |
+| --- | --- |
+| `#chat <mensaje>` / `#ai <mensaje>` | Consulta manual en privado |
+| `#on` / `#off` | Activar o desactivar respuestas automáticas privadas (solo propietario) |
+| `#mute` / `#unmute` | Silenciar o reactivar un chat (solo propietario) |
+| `#estado` | Consultar estado |
+| `#voz` / `#tts` | Consultar estado y ayuda de voz |
+| `#voz on` / `#voz off` | Texto más notas de voz; control independiente por chat |
+
+El modo de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; el texto permanece completo aun cuando falle la síntesis. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
+
+## 🧠 Arquitectura e integración
+
+- El punto de entrada de Node.js es `index.js`; las funciones se organizan en `plugins/`, `services/`, `utils/` y `src/`.
+- NWA 2.3 usa Groq para texto, Pollinations para visión y OpenRouter como respaldo; no depende de Gemini Vision ni del comando `#vision`.
+- `services/firebase.js` es la única inicialización de Firebase Admin. Realtime Database almacena estados y ajustes por chat; Firestore almacena hasta 32 mensajes recientes por chat/remitente. El contexto textual se limita a 12.000 caracteres, priorizando la consulta actual y las intervenciones recientes. La memoria no tiene caducidad automática.
+- Las imágenes, stickers, GIF y videos se analizan a partir del archivo actual; el video/GIF usa un fotograma representativo. Documentos PDF, DOCX y texto se extraen mediante los módulos compatibles. Los medios tienen un límite de 12 MiB y los documentos de 16 MiB.
+- La sesión de Baileys y las funciones de stickers originales se conservan. El archivo de referencia de otro bot contenía unos 324 comandos con una arquitectura diferente; no se importó en bloque ni se incorporaron módulos de pago u ofuscados.
+
+## 🔐 Seguridad y privacidad
+
+- Mantén las claves de API y la cuenta de servicio Firebase fuera de GitHub, en la configuración privada del servidor. Rota cualquier clave que haya sido compartida. Nunca publiques la sesión de Baileys ni los datos de usuarios.
+- Las reglas incluidas de RTDB y Firestore deniegan acceso de clientes. Firebase Admin no está sujeto a esas reglas: protege la cuenta de servicio mediante IAM de mínimo privilegio. Antes de publicar reglas, confirma el proyecto correcto y comprueba en Firebase Console que el acceso no autenticado esté denegado.
+- La IA procesa mensajes y archivos mediante servicios externos; al activar voz, Google TTS recibe el texto de respuesta. No compartas datos sensibles con esos servicios. No se reutiliza contexto visual de otros archivos.
+- La memoria usa un respaldo temporal acotado si Firebase no responde; no sustituye una copia privada de los datos. `#chat reset` no elimina historial en esta versión.
+- Los proveedores gratuitos pueden limitar el uso. No se configura facturación automática.
+
+## 🧪 Pruebas y operación
+
+Ejecuta `npm test` para comprobar comandos, protección de grupos, historial y voz sin enviar mensajes reales. Después de desplegar, verifica que la consola indique Firebase inicializado y Bot Conectado, y prueba texto y voz en privado. El arranque de KataBump utiliza `node index.js`; no necesita scripts de Windows ni shell. Las pruebas automatizadas no garantizan disponibilidad externa de los proveedores.
+
 ## 📚 Enlaces
 
 - [Repositorio oficial de NWA](https://github.com/Josxe155/Nexus-WhatsApp-Assistant)
@@ -54,8 +87,6 @@ Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión d
 - [Documentación de KataBump](https://docs.katabump.com/)
 - [Baileys](https://github.com/WhiskeySockets/Baileys)
 - [Firebase](https://firebase.google.com/docs)
-- [Integración NWA](INTEGRACION_NWA.md)
-- [Integración multimedia](INTEGRACION_MULTIMEDIA_FIREBASE.md)
 
 ## 📜 Licencias
 
