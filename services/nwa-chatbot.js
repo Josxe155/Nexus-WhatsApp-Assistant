@@ -5,6 +5,7 @@ const path = require('node:path');
 const { getHistory, saveHistory, memoryToken, isChatMuted, isManualInvocationPaused, HISTORY_LIMIT = 32 } = require('./firebase');
 const { unwrapMessage } = require('../utils/common');
 const { cleanOutput }=require('./own-message-audit');
+const {stripNexusMention}=require('./invocation');
 const load = (file) => import(pathToFileURL(path.resolve(__dirname, '../src/modulos/', file)).href);
 let intelligencePromise, filesPromise;
 const intelligence = () => intelligencePromise ||= load('inteligencia.js');
@@ -70,6 +71,11 @@ function visualRequestMode(c,messagesText=''){
  const normalized=raw.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
  const analysis=/\b(?:analiza|analizar|describe|describeme|descripcion|resume|resumen|explica|explicame|transcribe|que aparece|que se ve|que contiene|que dice|cuanto|cuantos|cuantas)\b/.test(normalized);
  return {conversational:!analysis,pregunta:raw||'El usuario compartió el medio sin pedir un análisis.'};
+}
+function directRetort(current,{directed=false,single=true}={}){
+  if(!directed||!single)return null;
+  const text=stripNexusMention(String(current||'')).trim().toLowerCase();
+  return /^come\s+(?:mrd|mierda)[.!¡?¿ ]*$/iu.test(text)?'Coma mrd usted':null;
 }
 async function respond(chatId, senderId, message, sock, fallbackText = '', batchMessages, {manualInvocation=false,mentionInvocation=false,ownerVerified=false,speakerName=null,loadIntelligence=intelligence,loadFiles=files}={}) {
   if (String(chatId || '').endsWith('@g.us')) return null;
@@ -184,7 +190,8 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
       const actionBoundary=/\b(recado|dile|avisa|reaccion|recordatorio|contacto)\b/i.test(current)?'No afirmes haber enviado recados, reacciones, contactos o recordatorios si la aplicación no ha ejecutado esa acción.\n':'';
       const verified=actionBoundary+verifiedIdentity;
       if(!await permitted())return null;
-      answers.push(await ia.responderTextoConIA(contextualPrompt(current,history,verified), {maxInputChars:TEXT_BUDGET}));
+      const retort=directRetort(request,{directed:mentionInvocation||!!quoteContext||(!ownerVerified&&history.at(-1)?.role==='assistant'&&!messages.some(m=>unwrapMessage(m?.message)?.extendedTextMessage?.contextInfo?.quotedMessage)),single:messages.length===1});
+      answers.push(retort??await ia.responderTextoConIA(contextualPrompt(current,history,verified), {maxInputChars:TEXT_BUDGET}));
     }
     answers.push(...errors);
     answer = cleanOutput(answers.filter(Boolean).join('\n\n'));
@@ -218,4 +225,4 @@ function hasMedia(message) {
   const m = unwrapMessage(message?.message);
   return !!(m?.imageMessage || m?.videoMessage || m?.stickerMessage || m?.audioMessage || m?.documentMessage);
 }
-module.exports = { respond, askText, hasMedia, contextualPrompt, describeStoredMedia, visualRequestMode };
+module.exports = { directRetort, respond, askText, hasMedia, contextualPrompt, describeStoredMedia, visualRequestMode };
