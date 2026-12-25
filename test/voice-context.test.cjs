@@ -217,6 +217,10 @@ test('prueba persistente exacta de respuesta propia: no habilita otra conversaci
  await api.recordBotReply(jid,'own-m2','audio');
  assert.equal(await api.hasBotReplyProof(jid,'own-m2','edit'),false);
  assert.equal(await api.hasBotReplyProof(jid,'own-m2','recall'),true);
+ await api.recordBotReply(jid,'card','contact','EC');
+ assert.equal(await api.hasBotReplyProof(jid,'card','contact:EC'),true);
+ assert.equal(await api.hasBotReplyProof(jid,'card','contact:VE'),false);
+ assert.equal(await api.hasBotReplyProof(other,'card','contact:EC'),false);
  assert.doesNotMatch(JSON.stringify([...values]),/own-m1|100@s.whatsapp.net/);
 });
 

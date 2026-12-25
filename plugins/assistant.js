@@ -25,6 +25,11 @@ function privateChat(message) {
   return String(message.key.remoteJid || '').endsWith('@s.whatsapp.net')
     || String(message.key.remoteJid || '').endsWith('@lid');
 }
+function stickerHelpRequested(text){
+ const normalized=String(text||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+ return /(?:^|\b)(?:crea(?:r|me|s)?|crees|crear(?:me)?|haz(?:me)?|hagas|hacer(?:me)?|haces|gener(?:a|ar|es)|convierte|convertir)\b[^\n]{0,70}\b(?:sticker(?:s)?|pegatina(?:s)?)\b/.test(normalized)&&!/\b(?:no|nunca)\s+(?:crea|quiero|hagas|haz|generes)\b/.test(normalized);
+}
+const stickerHelp='Para crear stickers usa los comandos del menú:\n• *#s*: envíalo junto a una imagen o video, o cita el archivo.\n• *#s+a*: envíalo junto a un video con sonido para un sticker animado con audio.\n• *#menu*: consulta todos los comandos.\nLa creación de stickers es independiente de la IA.';
 function help() {
   return [
     '*🤖 NEXUS ASSISTANT*',
@@ -140,6 +145,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     const enabled=async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId);
     if(!liveAction&&(parseContactIntent(prompt)||isReminderRequest(prompt)||parseAction(prompt)))return;
     if(liveAction&&message.key.fromMe&&await handleContactApproval({message,text:prompt,sock,chatId,owner,reply,registerSent,canSend:async jid=>!await isChatMuted(jid)}))return;
+    if(stickerHelpRequested(prompt))return reply(stickerHelp);
     if(liveAction&&typeof handleCountryCorrection==='function'&&await handleCountryCorrection({message,text:prompt,chatId,sock,resolveOwnerDestination,registerSent,reply,canRecall}))return;
     const action=parseAction(prompt);
     if(action){
@@ -190,4 +196,4 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   }
 }
 
-module.exports = { command, aliases, handler };
+module.exports = { command, aliases, handler, stickerHelpRequested };

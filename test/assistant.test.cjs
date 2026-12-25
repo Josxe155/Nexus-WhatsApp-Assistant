@@ -167,3 +167,14 @@ test('#bio está limitado al propietario y no modifica la biografía',async()=>{
  assert.match(allowed.replies[0],/confirmó que coincide/);assert.equal(profile.reads,1);
  assert.deepEqual(profile.calls,[]);
 });
+
+test('solicitud natural de sticker muestra comandos existentes sin llamar IA ni creador',async()=>{
+ let calls=0;
+ const plugin=loadAssistant({isChatbotEnabled:async()=>true},{askText:async()=>{calls++;return 'IA';}});
+ for(const phrase of ['quiero que crees un sticker','crea un sticker','hazme un sticker animado con sonido','¿cómo puedo hacer un sticker?']){
+  const chat=ctx(phrase,'100@s.whatsapp.net',false);await chat.run(plugin);
+  assert.equal(chat.replies.length,1);
+  assert.match(chat.replies[0],/#s\+a/);assert.match(chat.replies[0],/#menu/);
+ }
+ assert.equal(calls,0);
+});

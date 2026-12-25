@@ -192,14 +192,14 @@ async function setChatbotSetting(chatId, key, value) {
 
 // Identificadores técnicos de respuestas del bot, no contenido ni historial de chat.
 const PROOF_TTL=48*3600_000;
-async function recordBotReply(chatId,id,type='text'){
+async function recordBotReply(chatId,id,type='text',country=null){
   requireReady();
   if(!/^\d+(?:-\d+)?@(?:g\.us|s\.whatsapp\.net|lid)$/.test(String(chatId||''))||typeof id!=='string'||!id||id.length>180)return;
   const now=Date.now(),key=safeKey(id);
   await rtdb.ref('nexus/admin/botReplyProof/'+safeKey(chatId)).transaction(old=>{
     const rows=Object.entries(old||{}).filter(([,v])=>Number.isFinite(v?.at)&&now-v.at<PROOF_TTL);
     const result=Object.fromEntries(rows.sort((a,b)=>a[1].at-b[1].at).slice(-99));
-    result[key]={at:now,type:['text','contact'].includes(type)?type:'other'};
+    result[key]={at:now,type:['text','contact'].includes(type)?type:'other',...(type==='contact'&&/^[A-Z]{2}$/.test(country||'')?{country}:{})};
     return result;
   });
 }
@@ -208,7 +208,7 @@ async function hasBotReplyProof(chatId,id,operation='recall'){
   if(typeof id!=='string'||!id||id.length>180)return false;
   const snap=await rtdb.ref('nexus/admin/botReplyProof/'+safeKey(chatId)+'/'+safeKey(id)).get();
   const row=snap.val();
-  return !!row&&Number.isFinite(row.at)&&Date.now()-row.at<PROOF_TTL&&(operation!=='edit'||row.type==='text')&&(operation!=='contact'||row.type==='contact');
+  return !!row&&Number.isFinite(row.at)&&Date.now()-row.at<PROOF_TTL&&(operation!=='edit'||row.type==='text')&&(operation!=='contact'||row.type==='contact')&&(!operation.startsWith('contact:')||(row.type==='contact'&&row.country===operation.slice(8)));
 }
 async function recordOwnerActivity(timestamp) {
   requireReady();

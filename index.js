@@ -242,15 +242,15 @@ let reconnectAttempts = 0;
 
 const sentIds = new Set();
 const assistantSentIds = new Map();
-function rememberAssistantReply(chatId,id,type='text') {
+function rememberAssistantReply(chatId,id,type='text',country=null) {
   if(!id)return;
-  assistantSentIds.set(id,{chatId,type});
-  if(typeof recordBotReply==='function')void recordBotReply(chatId,id,type).catch(()=>logger.warn('[NWA] No se confirmó la prueba persistente de un envío propio.'));
+  assistantSentIds.set(id,{chatId,type,country});
+  if(typeof recordBotReply==='function')void recordBotReply(chatId,id,type,country).catch(()=>logger.warn('[NWA] No se confirmó la prueba persistente de un envío propio.'));
   if(assistantSentIds.size>500)assistantSentIds.delete(assistantSentIds.keys().next().value);
 }
 function canRecall(jid,id,operation='recall'){
   const item=assistantSentIds.get(id);
-  return !!item&&item.chatId===jid&&(operation!=='edit'||item.type==='text')&&(operation!=='contact'||item.type==='contact');
+  return !!item&&item.chatId===jid&&(operation!=='edit'||item.type==='text')&&(operation!=='contact'||item.type==='contact')&&(!operation.startsWith('contact:')||(item.type==='contact'&&item.country===operation.slice(8)));
 }
 async function canRecallStored(jid,id,operation='recall'){
   if(canRecall(jid,id,operation))return true;

@@ -158,4 +158,6 @@ En imágenes, videos, GIF y stickers compartidos sin pedir análisis, Nexus resp
 
 El contexto de cada interlocutor utiliza su identificador de WhatsApp internamente para aislar las conversaciones. A los proveedores solo se comunica el nombre disponible y la condición verificada de propietario cuando corresponde, nunca el LID o número como identificador adicional.
 
-Si el destinatario cita una tarjeta de Nexus y dice «la persona es de Guatemala», Nexus reconoce el país y solicita una nueva autorización con el número correcto. No cambia el prefijo de un número ajeno por suposición; después de aprobar se envía una tarjeta corregida y se intenta retirar solo la tarjeta propia anterior. El prefijo identifica el plan telefónico, no la nacionalidad.
+Si el destinatario cita una tarjeta de Nexus y dice «la persona es de Guatemala», Nexus reconoce el país y solicita una nueva autorización con el número correcto. Si la tarjeta citada ya está autorizada con el mismo país, no solicita otra aprobación; si cambia el número, necesita otro OK. No cambia el prefijo de un número ajeno por suposición; después de aprobar se envía una tarjeta corregida y se intenta retirar solo la tarjeta propia anterior. El prefijo identifica el plan telefónico, no la nacionalidad.
+
+Pedir «crea un sticker» en lenguaje natural muestra los comandos existentes #s, #s+a y #menu; no ejecuta ni modifica el creador de stickers.

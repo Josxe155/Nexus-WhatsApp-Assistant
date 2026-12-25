@@ -172,7 +172,7 @@ test('corrige país de tarjeta citada solo tras autorización nueva y retira ún
  }
  const params={...f,chatId, message:quoted,text:'la persona es de Guatemala',resolveOwnerDestination:async()=>group};
  await handleCountryCorrection({...params,canRecall:async()=>false});assert.equal(f.sent.length,0);
- await handleCountryCorrection({...params,canRecall:async()=>true});assert.equal(f.sent.length,1);
+ await handleCountryCorrection({...params,canRecall:async(_c,_i,op)=>op==='contact'});assert.equal(f.sent.length,1);
  assert.match(f.sent[0].content.text,/Guatemala.*502/);
  const approval=quote('output-1');
  await handleContactApproval({...f,message:approval,text:'OK +593900000000',chatId:group,owner:true,adminAuthorized:true});assert.equal(f.sent.length,1);
@@ -180,4 +180,13 @@ test('corrige país de tarjeta citada solo tras autorización nueva y retira ún
  assert.match(f.sent[1].content.contacts.contacts[0].vcard,/\+50255555555/);
  assert.deepEqual(f.sent[2].content.delete,{remoteJid:chatId,id:'previous-card',fromMe:true});
  assert.equal(nationalNumber('04121234567','VE'),'584121234567');
+});
+
+test('un país ya autorizado en la tarjeta citada no exige una segunda aprobación',async()=>{
+ const {handleCountryCorrection}=require('../services/contact-approval');
+ const f=fixture(),chatId='459@lid';
+ const message=quote('already-authorized',false,owner,{contactMessage:{displayName:'Persona Ejemplo'}});
+ await handleCountryCorrection({...f,message,text:'la persona es de Ecuador',chatId,canRecall:async(_j,id,op)=>id==='already-authorized'&&['contact','contact:EC'].includes(op),resolveOwnerDestination:async()=>'126@g.us'});
+ assert.equal(f.sent.length,0);
+ assert.match(f.replies[0],/No hace falta otra autorización/);
 });

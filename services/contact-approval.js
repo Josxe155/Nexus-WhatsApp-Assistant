@@ -28,6 +28,9 @@ function countryCorrection(text,message){
  const country=countries.get(match[1].trim());
  return {country,name:String(card.displayName||quoted?.contactsArrayMessage?.displayName||'').trim(),id:ctx.stanzaId};
 }
+function numberCountry(number){
+ return parsePhoneNumberFromString('+'+String(number||''))?.country||null;
+}
 function nationalNumber(value,country){
  const raw=String(value||'').trim();
  if(!raw||!country)return null;
@@ -91,7 +94,7 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
    try{
     const result=await sock.sendMessage(peer.requester,{contacts:card});
     if(!result?.key?.id)throw Error('No confirmado');
-    registerSent(peer.requester,result.key.id,'contact');
+    registerSent(peer.requester,result.key.id,'contact',numberCountry(number));
     let correction='';
     if(peer.oldCardId){
       try{
@@ -111,7 +114,7 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
    try{
      const sent=await sock.sendMessage(p.to,{contacts:p.card});
      if(!sent?.key?.id)throw Error('No confirmado');
-     registerSent(p.to,sent.key.id,'contact');
+     registerSent(p.to,sent.key.id,'contact',p.country);
      await reply('✅ WhatsApp aceptó el envío de la tarjeta autorizada a '+p.to.split('@')[0]+'.');
    }catch{await reply('No pude confirmar el envío. No lo repetiré automáticamente.');}
    return true;
@@ -134,7 +137,7 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
  if(ownNumberEquals(sock,to)||to===contact.number+'@s.whatsapp.net'){await reply('Indica un destinatario distinto de ti y del contacto que compartes.');return true;}
  if(!await canSend(to)){await reply('El destinatario no está habilitado para esta acción.');return true;}
  const response=await reply('🔐 *Confirmar tarjeta de contacto*\nContacto: '+name+' (+'+contact.number+')\nDestinatario: '+destination.name+' (+'+destination.number+')\nMotivo: '+reason+'\nResponde OK citando este mensaje únicamente si tienes permiso de esa persona para compartir su número. Responde NO para cancelar. Caduca en cinco minutos.');
- if(response?.key?.id)pending.set(current,{id:response.key.id,to,card,expiresAt:now+5*60_000});
+ if(response?.key?.id)pending.set(current,{id:response.key.id,to,card,country:numberCountry(contact.number),expiresAt:now+5*60_000});
  return true;
 }
 function ownNumberEquals(sock,jid){return [sock?.user?.id,sock?.user?.lid].filter(Boolean).map(bare).includes(jid);}
@@ -174,6 +177,10 @@ async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDes
  if(!correction.name||!safeCard(correction.name,'12345678')||!await canRecall(chatId,correction.id,'contact')){
   await reply('No puedo verificar que esa tarjeta fuera enviada por Nexus. Solicita el contacto de nuevo.');return true;
  }
+ const label=countryNames.of(correction.country),prefix='+'+getCountryCallingCode(correction.country);
+ if(await canRecall(chatId,correction.id,'contact:'+correction.country)){
+  await reply('Correcto: la tarjeta que ya te envié está autorizada y tiene el prefijo de '+label+' ('+prefix+'). No hace falta otra autorización.');return true;
+ }
  const group=await resolveOwnerDestination?.(sock);
  if(!group||!/^\d+(?:-\d+)?@g\.us$/.test(group)){await reply('No puedo pedir autorización al propietario ahora.');return true;}
  peerGlobal=peerGlobal.filter(t=>now-t<600000);
@@ -181,7 +188,6 @@ async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDes
  const rateKey=chatId+':correction';
  if(peerGlobal.length>=6||peerPending.size>=20||now-(peerRecent.get(rateKey)||0)<600000){await reply('Ya hay una corrección reciente. Espera la decisión del propietario.');return true;}
  peerRecent.set(rateKey,now);if(peerRecent.size>256)peerRecent.delete(peerRecent.keys().next().value);peerGlobal.push(now);
- const label=countryNames.of(correction.country),prefix='+'+getCountryCallingCode(correction.country);
  try{
   const sent=await sock.sendMessage(group,{text:'🔐 *Corrección de tarjeta de contacto*\nSolicitante: '+chatId+'\nContacto: '+correction.name+'\nPaís del número solicitado: '+label+' ('+prefix+')\nCita este aviso con OK y el número correcto para ese país (o NO). Solo autoriza si tienes permiso para compartirlo. Se enviará una tarjeta nueva y se intentará retirar la anterior de Nexus. Caduca en cinco minutos.'});
   if(!sent?.key?.id)throw Error('No confirmado');
