@@ -4,6 +4,7 @@ const {
   isChatMuted, setChatMuted, isChatbotEnabled, setChatbotEnabled,
 } = require('../services/firebase');
 const { respond } = require('../services/nwa-chatbot');
+const { sendVoiceReply } = require('../services/voice');
 const { updateAssistantProfileStatus } = require('../utils/profileStatus');
 
 const command = '#chat';
@@ -24,6 +25,7 @@ function help() {
     '› `#on` / `#off` — Activar o desactivar el chatbot automático global.',
     '› `#mute` / `#unmute` — Silenciar o habilitar este chat (solo owner).',
     '› `#estado` — Consultar el estado del bot.',
+    '› `#voz on` / `#voz off` — Modo de voz independiente de este chat.',
   ].join('\n');
 }
 
@@ -73,7 +75,13 @@ async function handler(message, sock, reply, isGroup, body, owner) {
   if (!prompt) return reply('Escribe tu pregunta después de `#chat`. Usa `#chat ayuda` para ver los comandos.');
   try {
     const answer = await respond(chatId, senderId, message, sock, prompt);
-    if (answer) await reply(answer);
+    if (answer) {
+      await reply(answer);
+      if (!isGroup && privateChat(message)) {
+        try { await sendVoiceReply(sock, message, answer); }
+        catch (_) { console.warn('[TTS] No se pudo enviar voz; se conservó la respuesta escrita.'); }
+      }
+    }
   } catch (error) {
     console.error('[AI]', error.message);
     await reply('No pude obtener respuesta de Groq, Pollinations ni OpenRouter. Revisa la configuración de NWA.');

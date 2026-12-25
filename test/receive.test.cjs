@@ -102,6 +102,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
       isChatMuted: async () => false,
       isChatbotEnabled: async () => chatbotEnabled,
     },
+    './plugins/voice': { command: '#voz', aliases: ['#tts'], handler: plugin.handler },
     './plugins/menu': { command: '#menu', aliases: ['#ayuda'], handler: plugin.handler },
     './plugins/assistant': {
       command: '#chat',

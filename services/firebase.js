@@ -11,6 +11,7 @@ let initPromise;
 
 // Cache local para evitar lecturas repetidas de Realtime Database en cada mensaje.
 const STATE_CACHE_MS = 30_000;
+const HISTORY_LIMIT = 32;
 let chatbotEnabledCache = null;
 const mutedChatsCache = new Map();
 
@@ -88,13 +89,13 @@ async function getHistory(chatId, senderId) {
   const id = safeKey(`${chatId}:${senderId}`);
   const snap = await firestore.collection('nexus_conversations').doc(id).get();
   const history = snap.exists ? snap.get('messages') : [];
-  return Array.isArray(history) ? history.slice(-12) : [];
+  return Array.isArray(history) ? history.slice(-HISTORY_LIMIT) : [];
 }
 async function saveHistory(chatId, senderId, messages) {
   requireReady();
   const id = safeKey(`${chatId}:${senderId}`);
   await firestore.collection('nexus_conversations').doc(id).set({
-    messages: messages.slice(-12),
+    messages: messages.slice(-HISTORY_LIMIT),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   }, { merge: true });
 }
@@ -117,5 +118,5 @@ async function setChatbotSetting(chatId, key, value) {
 module.exports = {
   initializeFirebase, isChatMuted, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getHistory, saveHistory, clearHistory,
-  getChatbotSettings, setChatbotSetting,
+  getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
 };

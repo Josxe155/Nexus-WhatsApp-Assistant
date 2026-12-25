@@ -12,7 +12,7 @@ const ai = {name:'assistant'};
 const command = {name:'command'};
 test('groups allow menu and sticker commands only', () => {
  for(const cmd of ['#menu','#s','#sticker','#stiker','#s+a']) assert.equal(shouldProceed(true,command,ai,cmd),true);
- for(const cmd of ['hola','#chat','#ai','#off','#toimg','#help','#menu-owner','']) assert.equal(shouldProceed(true,cmd === '#chat'||cmd === '#ai'?ai:cmd==='hola'||cmd===''?undefined:command,ai,cmd),undefined);
+ for(const cmd of ['hola','#chat','#ai','#off','#toimg','#help','#menu-owner','#voz','#tts','']) assert.equal(shouldProceed(true,cmd === '#chat'||cmd === '#ai'?ai:cmd==='hola'||cmd===''?undefined:command,ai,cmd),undefined);
  assert.equal(shouldProceed(true,ai,ai,'#menu'),undefined);
 });
 test('private chat still reaches the original handler', () => {

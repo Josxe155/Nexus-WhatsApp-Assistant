@@ -168,10 +168,10 @@ async function usarProveedor(nombre, funcion) {
 }
 
 // Texto normal de WhatsApp: Groq sigue siendo la IA principal; Pollinations queda como respaldo antes de OpenRouter.
-export async function responderTextoConIA(texto) {
+export async function responderTextoConIA(texto, opciones = {}) {
   try {
     log.bot('Usando Groq para texto corto');
-    const respuesta = await usarProveedor('groq', () => preguntarGroqTexto(texto));
+    const respuesta = await usarProveedor('groq', () => preguntarGroqTexto(texto, opciones));
     await guardarUltimaApi('groq-texto');
     return humanizarRespuestaIA(respuesta);
   } catch (errorGroq) {
@@ -179,14 +179,14 @@ export async function responderTextoConIA(texto) {
     log.warn(`Groq no respondió. Usando Pollinations como respaldo: ${mensajeError(errorGroq)}`);
 
     try {
-      const respuesta = await usarProveedor('pollinations', () => preguntarPollinationsTexto(texto));
+      const respuesta = await usarProveedor('pollinations', () => preguntarPollinationsTexto(texto, opciones));
       await guardarUltimaApi('pollinations-texto');
       return humanizarRespuestaIA(respuesta);
     } catch (errorPollinations) {
       if (errorPollinations.code === ERROR_TOKENS_AGOTADOS) throw errorPollinations;
       log.warn(`Pollinations no respondió. Usando OpenRouter como respaldo: ${mensajeError(errorPollinations)}`);
 
-      const respuesta = await usarProveedor('openrouter', () => preguntarOpenRouterTexto(texto));
+      const respuesta = await usarProveedor('openrouter', () => preguntarOpenRouterTexto(texto, opciones));
       await guardarUltimaApi('openrouter-respaldo');
       return humanizarRespuestaIA(respuesta);
     }

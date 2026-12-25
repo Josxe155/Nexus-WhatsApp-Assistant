@@ -34,7 +34,7 @@ const { installFluentFfmpegQueue, runWithPriority } = require('./utils/ffmpegQue
 installFluentFfmpegQueue();
 
 const commands = new Map();
-for (const name of ['stickers', 'stickeraudio', 'reaccion', 'toimg', 'tomp4', 'cmp3', 'namesticker', 'recortar', 'owner', 'menu']) {
+for (const name of ['stickers', 'stickeraudio', 'reaccion', 'toimg', 'tomp4', 'cmp3', 'namesticker', 'recortar', 'owner', 'menu', 'voice']) {
   const plugin = require(`./plugins/${name}`);
   for (const c of [plugin.command, ...(plugin.aliases || [])]) commands.set(c, plugin);
 }
@@ -489,7 +489,7 @@ async function connectToWhatsApp() {
         console.log('Ponlo en WhatsApp: Dispositivos vinculados > Vincular un dispositivo > Vincular con el número de teléfono.');
         console.log('Dura unos 2 minutos. Si vence, aquí sale otro.');
         console.log('No cierres el bot hasta que diga "Bot Conectado".');
-        const startCmd = process.platform === 'win32' ? 'abre iniciar.bat' : 'escribe bash start.sh';
+        const startCmd = 'reinicia el servidor con npm start o node index.js';
         console.log(`¿Código no válido? Revisa el número +${pairingNumber}. Para cambiarlo, cierra con Ctrl+C y ${startCmd}.`);
         logger.info(`CÓDIGO DE VINCULACIÓN: ${code}`);
       } catch (e) {

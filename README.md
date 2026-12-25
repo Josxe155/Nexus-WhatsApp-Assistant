@@ -15,7 +15,8 @@
 ## ✨ Funciones
 
 - 🎨 Creación de stickers a partir de imágenes y videos.
-- 💬 Chatbot en conversaciones privadas.
+- 💬 Chatbot en conversaciones privadas, con memoria de hasta 32 mensajes recientes (12.000 caracteres de contexto en texto).
+- 🎙️ Modo de voz independiente: `#voz on` lo activa, `#voz off` lo desactiva; texto y audio en chats privados. Apagado por defecto, utiliza Google TTS únicamente tras activarlo.
 - 🔒 Protección de grupos: los mensajes normales y los comandos de IA quedan bloqueados.
 - ⚙️ Controles de propietario y configuración del bot.
 - 🧩 Persistencia e integración con Firebase.

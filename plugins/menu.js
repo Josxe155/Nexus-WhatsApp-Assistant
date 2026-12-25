@@ -23,6 +23,8 @@ const USER_MENU = [
   '',
   '› *#chat <mensaje>*',
   '   Conversar con Nexus Assistant.',
+  '› *#voz on / #voz off*',
+  '   Activar o desactivar las notas de voz de Nexus en este chat.',
   '',
   '*EDITAR Y CONVERTIR*',
   '',

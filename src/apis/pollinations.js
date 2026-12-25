@@ -14,8 +14,8 @@ const apiKey = () => {
   return String(key).trim().replace(/^['\"]|['\"]$/g, '');
 };
 
-function limitarEntrada(texto = '') {
-  const max = CONFIG.ahorroTokens?.maxCaracteresEntradaTexto || 3500;
+function limitarEntrada(texto = '', opciones = {}) {
+  const max = Math.min(12000, Math.max(CONFIG.ahorroTokens?.maxCaracteresEntradaTexto || 3500, Number(opciones.maxInputChars) || 0));
   return String(texto || '').slice(0, max);
 }
 
@@ -89,7 +89,7 @@ export async function preguntarPollinationsTexto(texto, opciones = {}) {
     opciones,
     messages: [
       { role: 'system', content: CONFIG.promptIA },
-      { role: 'user', content: limitarEntrada(texto) }
+      { role: 'user', content: limitarEntrada(texto, opciones) }
     ],
     timeout: opciones.timeoutMs || 45000
   });

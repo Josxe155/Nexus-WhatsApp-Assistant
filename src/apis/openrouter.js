@@ -11,8 +11,8 @@ const apiKey = () => {
   return key.startsWith('PEGA_AQUI_') ? '' : key;
 };
 
-function limitarEntrada(texto = '') {
-  const max = CONFIG.ahorroTokens.maxCaracteresEntradaTexto;
+function limitarEntrada(texto = '', opciones = {}) {
+  const max = Math.min(12000, Math.max(CONFIG.ahorroTokens.maxCaracteresEntradaTexto || 3500, Number(opciones.maxInputChars) || 0));
   return String(texto).slice(0, max);
 }
 
@@ -27,7 +27,7 @@ async function intentarOpenRouter(modelo, texto, opciones = {}) {
       model: modelo,
       messages: [
         { role: 'system', content: CONFIG.promptIA },
-        { role: 'user', content: limitarEntrada(texto) }
+        { role: 'user', content: limitarEntrada(texto, opciones) }
       ],
       temperature: opciones.temperature ?? 0.75,
       max_tokens: opciones.max_tokens ?? CONFIG.ahorroTokens.maxTokensRespuesta

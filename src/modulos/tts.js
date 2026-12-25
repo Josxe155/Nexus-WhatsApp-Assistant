@@ -16,7 +16,9 @@
 
 import axios from 'axios';
 import googleTTS from 'google-tts-api';
-import ffmpegPath from 'ffmpeg-static';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const ffmpegPath = require('../../utils/ffmpegBin').resolveFfmpegPath();
 import { spawn } from 'node:child_process';
 import { CONFIG } from '../configuracion.js';
 import { log } from './consola.js';
@@ -42,7 +44,9 @@ export function limpiarParaAudio(texto = '') {
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/www\.\S+/gi, '')
 
-    // Quita emojis, pictogramas y símbolos especiales.
+    // Quita emojis, pictogramas, números con keycap y símbolos especiales.
+    .replace(/[#*0-9]\uFE0F?\u20E3/gu, '')
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}]/gu, '')
     // Cubre la mayoría de emojis modernos.
     .replace(/[\u{1F000}-\u{1FAFF}]/gu, '')
 
@@ -144,7 +148,8 @@ async function descargarFragmentoMp3(texto) {
 
   const { data } = await axios.get(url, {
     responseType: 'arraybuffer',
-    timeout: 25000,
+    timeout: 9000,
+    maxContentLength: 1024 * 1024,
     headers: {
       'User-Agent': 'Mozilla/5.0 NexusAI'
     }
@@ -159,8 +164,8 @@ async function descargarFragmentoMp3(texto) {
   return buffer;
 }
 
-async function descargarMp3TTS(texto) {
-  const limpio = limitarPorDuracion(limpiarParaAudio(texto));
+async function descargarMp3TTS(texto, { completa = false } = {}) {
+  const limpio = completa ? limpiarParaAudio(texto) : limitarPorDuracion(limpiarParaAudio(texto));
 
   if (!limpio) {
     throw new Error('Texto vacío para TTS después de limpiar emojis y símbolos');
@@ -170,7 +175,7 @@ async function descargarMp3TTS(texto) {
   const maxFragmentos = Math.max(1, Number(CONFIG.tts.maxFragmentos || 6));
   const buffers = [];
 
-  for (const fragmento of fragmentos.slice(0, maxFragmentos)) {
+  for (const fragmento of (completa ? fragmentos : fragmentos.slice(0, maxFragmentos))) {
     buffers.push(await descargarFragmentoMp3(fragmento));
   }
 
@@ -214,14 +219,17 @@ function convertirMp3AOpus(mp3Buffer) {
       'pipe:1'
     ]);
 
+    const timer = setTimeout(() => { ffmpeg.kill('SIGKILL'); reject(new Error('Tiempo de conversión agotado')); }, 20000);
     const partes = [];
     const errores = [];
 
     ffmpeg.stdout.on('data', (chunk) => partes.push(chunk));
     ffmpeg.stderr.on('data', (chunk) => errores.push(chunk));
-    ffmpeg.on('error', reject);
+    ffmpeg.on('error', (err) => { clearTimeout(timer); reject(err); });
+    ffmpeg.stdin.on('error', () => {});
 
     ffmpeg.on('close', (codigo) => {
+      clearTimeout(timer);
       const salida = Buffer.concat(partes);
 
       if (codigo !== 0 || salida.length < 800) {
@@ -236,7 +244,7 @@ function convertirMp3AOpus(mp3Buffer) {
   });
 }
 
-export async function crearAudioTTS(texto) {
+export async function crearAudioTTS(texto, opciones = {}) {
   // Se limpia antes para que nunca lea emojis.
   const textoParaAudio = limpiarParaAudio(texto);
 
@@ -244,7 +252,7 @@ export async function crearAudioTTS(texto) {
     throw new Error('No hay texto válido para generar audio TTS');
   }
 
-  const mp3 = await descargarMp3TTS(textoParaAudio);
+  const mp3 = await descargarMp3TTS(textoParaAudio, opciones);
 
   if (CONFIG.tts.enviarComoNotaDeVoz) {
     try {
@@ -258,7 +266,7 @@ export async function crearAudioTTS(texto) {
       };
     } catch (error) {
       // Si la conversión falla, mejor mandar MP3 normal que una nota de voz dañada.
-      log.warn(`No pude convertir TTS a nota de voz OGG/OPUS. Enviaré MP3 normal: ${error.message}`);
+      log.warn('No pude convertir TTS a nota de voz OGG/OPUS. Enviaré MP3 normal.');
     }
   }
 
