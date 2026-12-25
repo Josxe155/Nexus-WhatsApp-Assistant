@@ -42,7 +42,7 @@ async function handler(message, sock, reply, isGroup, body, owner) {
     // La biografía es informativa; un fallo nunca impide activar/desactivar el chatbot.
     await updateAssistantProfileStatus(sock, enabled, console, true);
     return reply(enabled
-      ? '✅ *Chatbot global de Nexus activado.* Responderé automáticamente en todos los chats que no estén silenciados.'
+      ? '✅ *Chatbot global de Nexus activado.* Responderé automáticamente solo en chats privados que no estén silenciados.'
       : '⏸️ *Chatbot global de Nexus desactivado.* El comando manual #chat sigue disponible.');
   }
 

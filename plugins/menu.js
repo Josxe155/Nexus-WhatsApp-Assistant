@@ -47,8 +47,10 @@ const USER_MENU = [
 ];
 
 const handler = async (message, sock, reply, isGroup, body, owner = false) => {
-  const lines = [...USER_MENU, '', `_Duración máxima del sticker de video: ${stickerSeconds(owner)} s._`];
-  if (owner) lines.push('', '_Menú para el dueño:_ `#menu-owner`', '`#on` / `#off` — Activar o desactivar el chatbot automático global.', '`#mute` / `#unmute` — Silenciar o reactivar este chat.');
+  const lines = isGroup
+    ? [...USER_MENU.slice(0, USER_MENU.indexOf('*INTELIGENCIA ARTIFICIAL*')), '🛡️ En grupos solo se permiten menú y creación de stickers. La IA y otros comandos funcionan únicamente en privado.', '', `_Duración máxima del sticker de video: ${stickerSeconds(owner)} s._`]
+    : [...USER_MENU, '', `_Duración máxima del sticker de video: ${stickerSeconds(owner)} s._`];
+  if (owner && !isGroup) lines.push('', '_Menú para el dueño:_ `#menu-owner`', '`#on` / `#off` — Activar o desactivar el chatbot automático global.', '`#mute` / `#unmute` — Silenciar o reactivar este chat.');
   await reply(`\n${lines.join('\n')}`);
 };
 

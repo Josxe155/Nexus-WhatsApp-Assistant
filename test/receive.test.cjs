@@ -96,11 +96,13 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './utils/profileStatus': { updateAssistantProfileStatus: async () => true },
     './utils/soundSticker': { rememberSoundSticker: noop },
     './utils/tempCleaner': { startTempCleaner: noop },
+    './services/nwa-chatbot': { hasMedia: () => false },
     './services/firebase': {
       initializeFirebase: async () => {},
       isChatMuted: async () => false,
       isChatbotEnabled: async () => chatbotEnabled,
     },
+    './plugins/menu': { command: '#menu', aliases: ['#ayuda'], handler: plugin.handler },
     './plugins/assistant': {
       command: '#chat',
       aliases: ['#ai', '#vision', '#on', '#off', '#mute', '#unmute', '#estado'],

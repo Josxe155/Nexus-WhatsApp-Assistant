@@ -14,7 +14,7 @@ function loadAssistant(state, ai = {}, profile = {}) {
   const compile = vm.compileFunction(fs.readFileSync(file, 'utf8'), ['require', 'module', '__dirname'], { filename: file });
   compile((id) => {
     if (id === '../services/firebase') return state;
-    if (id === '../services/ai') return { askText: async () => 'respuesta IA', askVision: async () => 'visión IA', ...ai };
+    if (id === '../services/nwa-chatbot') return { respond: async (chat, sender, _message, _sock, prompt) => ai.askText ? ai.askText(chat, sender, prompt) : 'respuesta IA' };
     if (id === '../utils/profileStatus') return { updateAssistantProfileStatus: async (_sock, enabled) => { profile.calls?.push(enabled); return true; } };
     return localRequire(id);
   }, module, path.dirname(file));
