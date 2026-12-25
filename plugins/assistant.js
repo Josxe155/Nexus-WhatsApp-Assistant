@@ -67,6 +67,7 @@ function help(owner=false) {
     '› *#listagrupos* / *#permitir* / *#quitar* — Administrar acceso a grupos (sin IA).',
     '› *#registro* — Vincular tu grupo administrativo exclusivo.',
     '› *#ayudaregistro* / *#etiqueta* — Ayuda del registro y etiquetas privadas.',
+    '› *#conversaciones* — Tus chats más frecuentes; solo en el registro privado.',
     '› Solicita el envío de un contacto y confirma citando el aviso en el registro.',
     '› Cita una respuesta propia de Nexus y solicita retirarla o editarla.',
     '› Cita una ubicación estática y pide consultarla.'

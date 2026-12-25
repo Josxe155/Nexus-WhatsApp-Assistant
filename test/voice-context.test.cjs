@@ -288,3 +288,28 @@ test('Firebase Admin instalado expone las entradas modulares requeridas, sin abr
  assert.equal(typeof app.cert,'function');assert.equal(typeof db.getDatabase,'function');
  assert.equal(typeof fs.getFirestore,'function');assert.equal(typeof fs.FieldValue.serverTimestamp,'function');
 });
+
+test('Firebase estadísticas del owner respeta silencio, privacidad y modo apagado',async()=>{
+ const values=new Map([['nexus/chatbot/enabled/global',true]]);
+ const db={ref:name=>({
+  get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),
+  set:async v=>values.set(name,v),remove:async()=>values.delete(name),
+  transaction:async update=>{const result=update(values.get(name));if(result===undefined)return {committed:false};values.set(name,result);return {committed:true}}
+ })};
+ const admin={initializeApp:()=>({}),credential:{cert:()=>({})},database:()=>db,firestore:()=>({})};
+ const api=stubLoad('services/firebase.js',{'firebase-admin':admin,'../config':{FIREBASE:{DATABASE_URL:'https://example.invalid',SERVICE_ACCOUNT:{project_id:'test',client_email:'test@example.invalid',private_key:'fake'}}}});
+ await api.initializeFirebase();
+ const ids=['123@s.whatsapp.net','111@lid'];
+ const event=n=>({ids,at:Date.now(),proof:String(n).repeat(64)});
+ assert.equal(await api.recordOwnerConversation(event(1)),true);
+ await Promise.all([api.setChatMuted(ids[0],true),api.recordOwnerConversation(event(2))]);
+ await api.setChatMuted(ids[0],false);
+ await api.setChatPrivacy(ids[1],true);
+ assert.equal(await api.recordOwnerConversation(event(3)),false);
+ await api.setChatPrivacy(ids[1],false);
+ await api.setChatbotMode('off');
+ assert.equal(await api.recordOwnerConversation(event(4)),false);
+ await api.setChatbotMode('voice');
+ assert.equal(await api.recordOwnerConversation(event(5)),true);
+ assert.equal(Object.values(await api.getOwnerConversationStats())[0].count,2);
+});

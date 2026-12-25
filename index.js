@@ -15,6 +15,7 @@ const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
 const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
+const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats}=require('./services/owner-conversations');
 const { parseContactIntent,isContactConfirmation,handleContactApproval }=require('./services/contact-approval');
 const { parseAction,executeAction }=require('./services/chat-actions');
 const { parseWebSearch }=require('./services/web-search');
@@ -27,7 +28,7 @@ const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./ser
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, recordBotReply, hasBotReplyProof,
+  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
@@ -316,11 +317,12 @@ async function handleAdminGroup(message,session,body,live){
   if(!live||!message.key.fromMe||!sock||session!==activeSession)return false;
   const command=body.trim().toLowerCase();
   const registration=command==='#registro';
+  const stats=classifyOwnerStats(body);
   const labelCommand=/^#etiqueta(?:\s|$)/i.test(body);
   const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#help','#ayuda','#verificarowner'].includes(command);
   const action=parseAction(body);
   const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
-  if(!registration&&!labelCommand&&!known&&!contact&&!action&&!isReminderRequest(body))return false;
+  if(!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!isReminderRequest(body))return false;
   if(!firstTime(message,session.handledIds))return true;
   // Reservar en el orden de llegada antes de consultar metadatos de red.
   const operation=session.adminQueue.catch(()=>{}).then(async()=>{
@@ -336,6 +338,13 @@ async function handleAdminGroup(message,session,body,live){
     const sent=await adminGroup.send(sock,{text:formatWhatsAppText(cleanOutput('*Nexus* '+text))},jid,{quoted:message});
     rememberAssistantReply(jid,sent.key.id,'text');return sent;
   };
+  if(stats){
+    try{
+      const rows=await getOwnerConversationStats();
+      await reply(await formatOwnerStats(rows,{lookup:(...ids)=>session.contactNames.lookup(...ids),label:getOwnerLabel,allowed:async ids=>{for(const id of ids)if(await isChatMuted(id))return false;return true;}}));
+    }catch{await reply('No pude consultar las estadísticas en Firebase.');}
+    return true;
+  }
   if(labelCommand){
     const item=parseLabel(body,message,sock,canRecall);
     if(!item){await reply('Cita un recado de Nexus y escribe #etiqueta Nombre, o indica #etiqueta ID@lid | Nombre.');return true;}
@@ -372,7 +381,7 @@ async function handleAdminGroup(message,session,body,live){
     await reply('🩺 Estado Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo privado: '+await getChatbotMode()+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nFirebase: '+(h.lastError?'último intento falló':h.lastWrite?'heartbeat confirmado':'pendiente'));
     return true;
   }
-  await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID. No hay conversación IA en grupos.');
+  await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID, #conversaciones para tus estadísticas privadas. No hay conversación IA en grupos.');
   return true;
   });
   session.adminQueue=operation;
@@ -391,8 +400,17 @@ async function handleMessage(message, session, live = false) {
   if (live && fromMe && chatId !== 'status@broadcast' && !chatId.endsWith('@g.us')) {
     // El registro de actividad nunca debe retrasar la llegada a la cola de IA.
     void observeOwner(message).catch(()=>logger.warn('No se pudo guardar la última actividad del propietario.'));
+    // Estadística explícitamente solicitada por el dueño. Nunca se usa para responder a terceros.
+    if(session===activeSession&&session.connected&&getSetting('private')!==false){
+      const event=ownerConversationEvent(message,session.sock,{body,media:hasAssistantMedia(message),quotedBot:isNexusQuote(message,session.sock,chatId)});
+      if(event&&typeof recordOwnerConversation==='function')void recordOwnerConversation(event).catch(()=>logger.warn('[Estadísticas] No se pudo registrar una interacción.'));
+    }
   }
   if (!body && !hasAssistantMedia(message)) return;
+  if(!chatId.endsWith('@g.us')&&classifyOwnerStats(body)){
+    // El registro exclusivo es la única interfaz para estos datos. No consultar ni enviar en privados.
+    return;
+  }
   const cmd = body ? body.split(/\s+/, 1)[0].toLowerCase() : '';
   const isGroup = chatId.endsWith('@g.us');
   const senderId = (message.key.participant || chatId).replace(/:\d+@/, '@');

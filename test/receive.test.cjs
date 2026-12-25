@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler, menuHandler } = {}) {
+async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler, menuHandler, adminGroupJid=null, statsRows={} } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -39,6 +39,8 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
   const infos = [];
   const timers = [];
   const pairingRequests = [];
+  const statsEvents = [];
+  let statsReads=0;
   const plugin = {
     command: '#s',
     aliases: ['#s+a'],
@@ -99,9 +101,10 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './utils/soundSticker': { rememberSoundSticker: noop },
     './utils/tempCleaner': { startTempCleaner: noop },
     './services/owner-messenger': { observeOwner: async () => {} },
+    './services/owner-conversations': require('../services/owner-conversations'),
     './services/owner-labels': {parseLabel:()=>null},
     './services/contact-names': {createContactNames:()=>({observe:noop,lookup:()=>null})},
-    './services/admin-group': {createAdminGroup:()=>({attach:noop,isSelf:()=>false,authorized:async()=>false,destination:async()=>null,configured:async()=>null,register:async()=>false})},
+    './services/admin-group': {createAdminGroup:()=>({attach:noop,isSelf:()=>false,authorized:async(_sock,jid)=>jid===adminGroupJid,destination:async()=>adminGroupJid,configured:async()=>adminGroupJid,register:async()=>false,send:async(_sock,content,jid)=>{sent.push({jid,content});return {key:{id:'admin-response'}}}})},
     './services/chat-actions': {parseAction:()=>null},
     './services/contact-approval': {parseContactIntent:()=>null,isContactConfirmation:()=>false},
     './services/web-search': {parseWebSearch:()=>null},
@@ -115,6 +118,9 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
       initializeFirebase: async () => {},
       isChatMuted: async () => muted,
       isChatbotEnabled: async () => chatbotEnabled,
+      recordOwnerConversation:async event=>statsEvents.push(event),
+      getOwnerConversationStats:async()=>{statsReads++;return statsRows;},
+      getOwnerLabel:async()=>null,
     },
     './plugins/voice': { command: '#voz', aliases: ['#tts'], handler: plugin.handler },
     './plugins/menu': { command: '#menu', aliases: ['#comandos'], handler: menuHandler||plugin.handler },
@@ -164,6 +170,8 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     infos,
     timers,
     pairingRequests,
+    statsEvents,
+    get statsReads(){return statsReads;},
     sent,
     presence,
     disconnect,
@@ -547,4 +555,28 @@ test('el nombre de registro es Nexus y conserva el cliente web base', async () =
   assert.deepEqual(Array.from(bot.socketOptions.browser), ['Nexus', ...Browsers.ubuntu('Chrome').slice(1)]);
   assert.ok(bot.infos.some(line => line.includes('Dispositivo configurado: Nexus')));
   assert.ok(bot.infos.some(line => line.includes('Bot Conectado')));
+});
+
+test('la estadística se consulta exclusivamente desde el registro autorizado y por el propietario', async()=>{
+ const group='777@g.us',bot=await startBot(noop,{adminGroupJid:group});
+ const question=(id,jid,fromMe)=>({key:{id,remoteJid:jid,fromMe},message:{conversation:'#conversaciones'},messageTimestamp:Math.floor(Date.now()/1000)});
+ await bot.deliver('notify',question('private',firstChat,false));
+ await bot.deliver('notify',question('foreign','888@g.us',true));
+ await bot.deliver('notify',question('not-owner',group,false));
+ assert.equal(bot.statsReads,0);
+ await bot.deliver('notify',question('owner',group,true));
+ assert.equal(bot.statsReads,1);
+ assert.equal(bot.sent.at(-1).jid,group);
+ assert.match(bot.sent.at(-1).content.text,/Todavía no tengo/);
+});
+test('llegan al contador solo los mensajes manuales del dueño, no comandos ni historial',async()=>{
+ const bot=await startBot(noop);
+ const m=(id,body,fromMe=true)=>({key:{id,remoteJid:firstChat,fromMe},message:{conversation:body},messageTimestamp:Math.floor(Date.now()/1000)});
+ await bot.deliver('notify',m('owner','hola'));
+ await bot.deliver('notify',m('command','#conversaciones'));
+ await bot.deliver('append',m('history','hola'));
+ await bot.deliver('notify',m('other','hola',false));
+ assert.equal(bot.statsEvents.length,1);
+ assert.deepEqual(bot.statsEvents[0].ids,[firstChat]);
+ assert.doesNotMatch(JSON.stringify(bot.statsEvents[0]),/hola/);
 });

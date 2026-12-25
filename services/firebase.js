@@ -4,6 +4,7 @@ const {initializeApp,cert}=require('firebase-admin/app');
 const {getDatabase}=require('firebase-admin/database');
 const {getFirestore,FieldValue}=require('firebase-admin/firestore');
 const crypto = require('crypto');
+const {aggregate:aggregateOwnerConversations,valid:validOwnerConversationId}=require('./owner-conversations');
 const config = require('../config');
 
 let app;
@@ -235,6 +236,21 @@ async function setOwnerLabel(jid,label){
   if(!/^\d+@(?:lid|s\.whatsapp\.net)$/.test(key)||typeof label!=='string'||!/^[\p{L}\p{M}\p{N} .,'’()_-]{1,80}$/u.test(label))throw Error('Etiqueta no válida');
   await rtdb.ref('nexus/admin/labels/'+safeKey(key)).set({label,updatedAt:Date.now()});
 }
+// Estadísticas del propietario, aisladas del historial y proveedores de IA.
+async function recordOwnerConversation(event){
+  requireReady();
+  if(!event||!Array.isArray(event.ids)||!event.ids.length||event.ids.length>2||!event.ids.every(validOwnerConversationId))return false;
+  return serializeState(async()=>{
+    if(await getChatbotMode({awaitWrites:false})==='off')return false;
+    for(const id of event.ids)if(await isChatMuted(id))return false;
+    const r=await rtdb.ref('nexus/admin/ownerConversationStats').transaction(old=>aggregateOwnerConversations(old,event));
+    return !!r.committed;
+  });
+}
+async function getOwnerConversationStats(){
+  requireReady();
+  return (await rtdb.ref('nexus/admin/ownerConversationStats').get()).val()||{};
+}
 async function getOwnerActivity() {
   requireReady();
   const snap = await rtdb.ref('nexus/ownerActivity/lastMessageAt').get();
@@ -242,7 +258,7 @@ async function getOwnerActivity() {
 }
 
 module.exports = {
-  recordOwnerActivity, getOwnerActivity, getOwnerLabel, setOwnerLabel, recordBotReply, hasBotReplyProof, memoryAllowed, memoryToken,
+  recordOwnerActivity, getOwnerActivity, recordOwnerConversation, getOwnerConversationStats, getOwnerLabel, setOwnerLabel, recordBotReply, hasBotReplyProof, memoryAllowed, memoryToken,
   initializeFirebase, isChatMuted, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
