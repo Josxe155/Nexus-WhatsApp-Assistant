@@ -124,3 +124,16 @@ nuevos del propietario mientras el bot está conectado, no a respuestas del bot.
 El perfil se configura únicamente en el servidor mediante
 `config/owner-profile.local.json` (ignorado por Git), con los campos
 `name`, `aliases`, `display` y `timeZone`; no se deben publicar datos personales.
+
+## 🧩 Acciones privadas y heartbeat
+
+- **Recordatorios** mediante lenguaje natural, por ejemplo «recuérdame comprar pan en 10 minutos», «mis recordatorios» y «cancela recordatorio <código>». Persisten en Realtime Database, solo se entregan al chat solicitante con el modo habilitado y sin silencio; no se envían lotes ni se acumulan avisos vencidos. Horario Ecuador continental.
+- **Encuestas** explícitas: «crea una encuesta de ¿Qué prefieres? | Opción A | Opción B». Solo en el chat privado solicitante.
+- **Reacciones**: cita un mensaje o medio y escribe «reacciona con 👍». Las reacciones espontáneas son ocasionales, limitadas a agradecimientos claros. No se reacciona automáticamente en grupos.
+- **Edición/retirada**: propietario puede citar un mensaje reciente enviado por Nexus y ordenar «edita tu mensaje: texto» o «retira tu mensaje». Para todos, nunca borrado local ni mensajes personales. El control automático solo retira duplicados verificados del propio bot o corrige problemas objetivos de sus propios mensajes, con aviso privado al propietario y texto saneado. La retirada solicitada no garantiza que el destinatario no lo haya visto.
+- **Contactos**: la orden se hace en el propio chat con Nexus, «envía contacto Nombre | +número del contacto | +número del destinatario | motivo», o con nombres de aliases privados previamente configurados. Para enviar una sola tarjeta, cita la confirmación y responde OK, confirmando el permiso de la persona; NO cancela. No extrae agendas ni realiza envíos masivos. La lista opcional `config/contactos-autorizados.local.json` queda fuera de Git. Su estructura tiene objetos `contactos` y `destinatarios` con alias y números; no publiques información personal.
+- **Ubicación**: consulta puntual de un pin estático citado únicamente desde el chat personal del propietario; no envía ubicaciones a terceros, no rastrea ni recoge ubicaciones en vivo.
+- **Búsqueda**: «busca en internet ...» consulta artículos públicos de Wikipedia mediante su API sin clave y proporciona enlaces verificables. No es un buscador general ni un servicio garantizado de noticias en directo.
+- **Diagnóstico**: `#diagnostico` (propietario), `#perfil` (solo propio chat), `#estado`. Heartbeat interno en Realtime Database cada cinco minutos y al conectar/desconectar; aviso de salud exclusivamente al chat propio del propietario cada cinco horas, persistido en Firebase para evitar duplicados. Si el proceso se detiene, no puede enviar por WhatsApp: requiere monitor externo. No genera tráfico artificial ni renueva el hosting por sí mismo.
+- **Privacidad del bot**: `#privacidad off` pausa respuestas y memoria de este chat; `#privacidad on` quita esa pausa. No modifica ajustes de privacidad de la cuenta de WhatsApp, no elimina el historial y no anula el silencio del propietario. 
+- Las acciones explícitas se limitan por chat y no se ejecutan sobre mensajes históricos recuperados; los controles de grupos siguen bloqueando la IA. Baileys no es oficial. Ninguna medida garantiza que WhatsApp no restrinja una cuenta.

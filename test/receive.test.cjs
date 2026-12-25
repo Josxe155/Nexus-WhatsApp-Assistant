@@ -98,6 +98,13 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './utils/tempCleaner': { startTempCleaner: noop },
     './services/owner-messenger': { observeOwner: async () => {} },
     './services/image-generation': {imageRequest:text=>/^genera una imagen/i.test(text)?{}:null},
+    './services/chat-actions': {parseAction:()=>null},
+    './services/contact-approval': {parseContactIntent:()=>null,isContactConfirmation:()=>false},
+    './services/web-search': {parseWebSearch:()=>null},
+    './services/reminders': {isReminderRequest:()=>false,createReminderService:()=>({start(){},handle:async()=>null})},
+    './services/health': {updateConnection:()=>{},startHeartbeat:()=>{}},
+    './services/own-message-audit': {cleanOutput:t=>t,notifyOwner:async()=>{},createOwnAudit:()=>async()=>{}},
+
     './services/nwa-chatbot': { hasMedia: () => false },
     './services/provider-status': { checkProviders: async () => {} },
     './services/firebase': {

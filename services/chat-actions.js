@@ -1,0 +1,121 @@
+'use strict';
+const {unwrapMessage}=require('../utils/common');
+const privateChat=jid=>/^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(String(jid||''));
+const normalize=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+const clean=s=>String(s||'').trim();
+const bare=jid=>String(jid||'').replace(/:\d+@/,'@');
+function parseAction(value){
+ const text=clean(value), n=normalize(text);
+ if(!text)return null;
+ const poll=text.match(/^[¿¡]?(?:(?:puedes|podr[ií]as|quiero que)\s+)?(?:crea(?:r|s)?|haz(?:me)?|hacer|hagas|realiza(?:r)?|manda|env[ií]a)\s+(?:una\s+)?encuesta\s*(?:sobre\s+|de\s+|:\s*)?([\s\S]*)$/i);
+ if(poll){const parts=poll[1].split('|').map(clean).filter(Boolean);return {type:'poll',question:parts[0]||'',options:parts.slice(1)};}
+ const react=text.match(/^[¿¡]?(?:reacciona|reaccionar)(?:\s+a\s+(?:este|ese)\s+mensaje)?\s+con\s+(.+)$/iu);
+ if(react)return {type:'reaction',emoji:clean(react[1]).replace(/[?]$/,'')};
+ if(/^(?:borra|elimina|retira)\s+(?:tu|este|ese)\s+mensaje(?:\s+para todos)?[.!]?$/i.test(n))return {type:'recall'};
+ const edit=text.match(/^(?:edita|corrige|cambia)\s+(?:tu|este|ese)\s+mensaje\s*(?::|por|a)\s*([\s\S]+)$/i);
+ if(edit)return {type:'edit',text:clean(edit[1])};
+ const card=text.match(/^(?:comparte|env[ií]a|manda)\s+(?:una\s+)?(?:tarjeta\s+de\s+)?contacto\s+(.+)$/i);
+ if(card){const [name,number]=card[1].split('|').map(clean);return {type:'contact',name,number};}
+ if(/^(?:p[aá]same|dame|env[ií]ame|comparte|manda|envia)(?:\s+(?:el|la))?\s+(?:contacto|n[uú]mero)\s+de\s+.+$/i.test(n))return {type:'contact-request'};
+ if(/^(?:muestra|lee|dime|consulta|verifica)\s+(?:la\s+)?ubicacion(?:\s+(?:citada|que te comparti|exacta))?[.!?]?$/i.test(n))return {type:'location'};
+ return null;
+}
+function quoteInfo(message){
+ const m=unwrapMessage(message?.message);
+ return m?.extendedTextMessage?.contextInfo || m?.imageMessage?.contextInfo || m?.videoMessage?.contextInfo || m?.documentMessage?.contextInfo || m?.audioMessage?.contextInfo || null;
+}
+function emojiOne(value){
+ if(typeof value!=='string'||value.length>24)return false;
+ const segments=[...new Intl.Segmenter('es',{granularity:'grapheme'}).segment(value)];
+ return segments.length===1 && /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u20e3]/u.test(value);
+}
+function actionLimiter(now=()=>Date.now()){
+ const recent=new Map();let global=[];
+ return (jid)=>{
+   const t=now();global=global.filter(x=>t-x<60_000);
+   if(global.length>=6 || (recent.has(jid)&&t-recent.get(jid)<10_000))return false;
+   recent.set(jid,t);global.push(t);
+   if(recent.size>256)recent.delete(recent.keys().next().value);
+   return true;
+ };
+}
+const limit=actionLimiter();
+const autoReact=new Map();
+function safeCard(name,number){
+ const n=String(number||'').replace(/[+\s()-]/g,'');
+ if(!/^\d{8,15}$/.test(n)||!name||name.length>80||/[\r\n:;\\]/.test(name))return null;
+ return {displayName:name,contacts:[{vcard:'BEGIN:VCARD\nVERSION:3.0\nFN:'+name+'\nTEL;type=CELL;waid='+n+':+'+n+'\nEND:VCARD'}]};
+}
+async function executeAction({action,chatId,message,sock,owner=false,canRecall=()=>false,enabled=async()=>true,reply,allow=limit,registerSent=()=>{},notifyOwner=async()=>false}){
+ if(!action||!privateChat(chatId))return false;
+ const quote=quoteInfo(message);
+ const own=[sock?.user?.id,sock?.user?.lid].filter(Boolean).map(bare);
+ const self=own.includes(bare(chatId));
+ if(action.type==='contact-request'){await reply('Para proteger los datos de otras personas, el propietario debe autorizar y compartir ese contacto en este chat.');return true;}
+ if(action.type==='location'){
+   // No se inspecciona la ubicación de terceros ni se consulta un proveedor externo.
+   if(!owner||!self){await reply('Por privacidad solo puedo mostrar una ubicación estática citada en el chat privado del propietario.');return true;}
+   const pin=quote?.quotedMessage?.locationMessage;
+   if(!pin){await reply('Cita una ubicación estática que hayas compartido en tu chat personal. No rastreo ubicaciones en tiempo real.');return true;}
+   const lat=Number(pin.degreesLatitude),lon=Number(pin.degreesLongitude);
+   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){await reply('No pude validar esa ubicación.');return true;}
+   await reply('Ubicación compartida: '+lat.toFixed(6)+', '+lon.toFixed(6)+'\nhttps://www.openstreetmap.org/?mlat='+lat+'&mlon='+lon+'#map=17/'+lat+'/'+lon);
+   return true;
+ }
+ if(!await enabled())return true;
+ const fail=async()=>reply('No pude confirmar esa acción en WhatsApp. No la repetiré automáticamente.');
+ let content;
+ if(action.type==='poll'){
+   const q=action.question;
+   const options=[...new Set(action.options.map(clean))];
+   if(!q||q.length>200||options.length<2||options.length>6||options.some(x=>x.length>60)){
+      await reply('Escribe, por ejemplo: crea una encuesta de ¿Qué prefieres? | Opción 1 | Opción 2 (de 2 a 6 opciones).');return true;
+   }
+   content={poll:{name:q,values:options,selectableCount:1}};
+ }else if(action.type==='reaction'){
+   if(!quote?.stanzaId||!quote.quotedMessage){await reply('Cita el mensaje o medio al que quieres reaccionar.');return true;}
+   if(!emojiOne(action.emoji)){await reply('Indica exactamente un emoji para reaccionar.');return true;}
+   const fromMe=own.includes(bare(quote.participant))||canRecall(chatId,quote.stanzaId);
+   // Solo el mensaje citado de este mismo chat; no se acepta un JID elegido por el usuario.
+   content={react:{text:action.emoji,key:{remoteJid:chatId,id:quote.stanzaId,fromMe}}};
+ }else if(action.type==='recall'||action.type==='edit'){
+   if(!owner){await reply('Solo el propietario puede retirar o editar mensajes de Nexus.');return true;}
+   if(!quote?.stanzaId||!canRecall(chatId,quote.stanzaId,action.type)){await reply('Cita un mensaje de texto reciente que Nexus haya enviado en este chat. No retiro ni edito mensajes personales o ajenos.');return true;}
+   const key={remoteJid:chatId,id:quote.stanzaId,fromMe:true};
+   if(action.type==='recall')content={delete:key};
+   else{
+     if(!action.text||action.text.length>4000){await reply('Indica el nuevo texto, con hasta 4000 caracteres.');return true;}
+     content={text:'*Nexus* '+action.text,edit:key};
+   }
+ }else if(action.type==='contact'){
+   await reply('Comparte contactos únicamente desde tu chat personal, con destinatario concreto y una confirmación citada.');
+   return true;
+ }else return false;
+ if(!allow(chatId)){await reply('Espera un momento antes de solicitar otra acción.');return true;}
+ if(!await enabled())return true;
+ try{
+   const sent=await sock.sendMessage(chatId,content);
+   if(!sent?.key?.id){await fail();return true;}
+   if(action.type==='recall'||action.type==='edit'){
+     const old=quote.quotedMessage?.conversation||quote.quotedMessage?.extendedTextMessage?.text||'(contenido multimedia)';
+     await notifyOwner(sock,{action:action.type==='recall'?'Retirada para todos':'Edición',reason:'Petición explícita del propietario',id:quote.stanzaId,text:old});
+
+   }else if(action.type==='poll'||action.type==='contact')registerSent(chatId,sent.key.id,action.type);
+
+   return true;
+ }catch{await fail();return true;}
+}
+async function maybeReact({chatId,message,sock,text,enabled=async()=>true,now=Date.now(),allow=limit}){
+ if(!privateChat(chatId)||message?.key?.fromMe||!message?.key?.id)return false;
+ // Reacción positiva muy ocasional, solo a un agradecimiento claro, sin contenido sensible.
+ if(!/^(?:muchas\s+)?gracias(?:\s+(?:nexus|por tu ayuda|por la ayuda))?[!. ]*$/i.test(clean(text)))return false;
+ const prev=autoReact.get(chatId)||{count:0,last:0};
+ const count=prev.count+1;autoReact.delete(chatId);autoReact.set(chatId,{count,last:prev.last});
+ if(autoReact.size>256)autoReact.delete(autoReact.keys().next().value);
+ if(count%4!==0||now-prev.last<30*60_000||!await enabled()||!allow(chatId))return false;
+ autoReact.set(chatId,{count,last:now});
+ try{
+   await sock.sendMessage(chatId,{react:{text:'👍',key:message.key}});return true;
+ }catch{return false;}
+}
+module.exports={parseAction,executeAction,maybeReact,emojiOne,actionLimiter,safeCard};

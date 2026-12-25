@@ -9,7 +9,7 @@ let ttsModule;
 async function voiceEnabled(jid) {
   return privateChat(jid) && (await getChatbotMode()) === 'voice' && !await isChatMuted(jid);
 }
-async function sendVoiceReply(sock, message, text, { loadTTS = () => ttsModule ||= import(pathToFileURL(path.resolve(__dirname, '../src/modulos/tts.js')).href) } = {}) {
+async function sendVoiceReply(sock, message, text, { onSent=()=>{}, loadTTS = () => ttsModule ||= import(pathToFileURL(path.resolve(__dirname, '../src/modulos/tts.js')).href) } = {}) {
   const jid = message?.key?.remoteJid;
   if (!privateChat(jid) || !text || !await voiceEnabled(jid)) return false;
   const tts = await loadTTS();
@@ -28,7 +28,8 @@ async function sendVoiceReply(sock, message, text, { loadTTS = () => ttsModule |
     remaining = remaining.slice(n).trimStart();
     const audio = await tts.crearAudioTTS(piece, { completa: true });
     if (!await voiceEnabled(jid)) return false;
-    await sock.sendMessage(jid, { audio: audio.buffer, mimetype: audio.mimetype, ptt: audio.ptt }, { quoted: message });
+    const sent=await sock.sendMessage(jid, { audio: audio.buffer, mimetype: audio.mimetype, ptt: audio.ptt }, { quoted: message });
+    if(sent?.key?.id)onSent(jid,sent.key.id,'audio');
   }
   return true;
 }

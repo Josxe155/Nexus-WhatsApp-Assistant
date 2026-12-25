@@ -1,0 +1,74 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {parseAction,executeAction,emojiOne}=require('../services/chat-actions');
+const {parseContactIntent,handleContactApproval,isContactConfirmation}=require('../services/contact-approval');
+const {cleanOutput,createOwnAudit}=require('../services/own-message-audit');
+const owner='900@s.whatsapp.net',peer='800@s.whatsapp.net';
+function fixture(){
+ const sent=[],replies=[],tracked=[];
+ const sock={user:{id:owner},sendMessage:async(jid,content)=>{sent.push({jid,content});return {key:{id:'output-'+sent.length}}}};
+ const reply=async text=>{replies.push(text);return {key:{id:'reply-'+replies.length}}};
+ return {sock,sent,replies,tracked,reply,registerSent:(jid,id,type)=>tracked.push({jid,id,type})};
+}
+const quote=(id,fromMe=true,participant=owner,quotedMessage={conversation:'*Nexus* mensaje'})=>({key:{id:'new',fromMe},message:{extendedTextMessage:{text:'OK',contextInfo:{stanzaId:id,participant,quotedMessage}}}});
+test('encuesta privada natural, sin hashtag, nunca en grupos',async()=>{
+ const f=fixture(),action=parseAction('crea una encuesta de ¿Qué prefieres? | A | B');
+ await executeAction({...f,action,chatId:'grupo@g.us'});assert.equal(f.sent.length,0);
+ await executeAction({...f,action,chatId:peer,allow:()=>true});
+ assert.equal(f.sent[0].jid,peer);assert.deepEqual(f.sent[0].content.poll.values,['A','B']);
+ assert.equal(f.tracked[0].type,'poll');
+});
+test('reacción requiere un emoji y una cita, no un destino elegido',async()=>{
+ const f=fixture();
+ assert.equal(emojiOne('👍🏽'),true);assert.equal(emojiOne('hola'),false);
+ await executeAction({...f,action:parseAction('reacciona con 👍🏽'),chatId:peer,message:quote('before',false,peer),allow:()=>true});
+ assert.equal(f.sent[0].content.react.key.remoteJid,peer);
+ assert.equal(f.sent[0].content.react.key.id,'before');
+});
+test('edición y retirada solo operan sobre la IA verificada, no mensajes del dueño',async()=>{
+ const f=fixture(),message=quote('bot-only');
+ await executeAction({...f,action:parseAction('retira tu mensaje'),chatId:peer,message,owner:true,allow:()=>true,canRecall:()=>false});
+ assert.equal(f.sent.length,0);
+ await executeAction({...f,action:parseAction('edita tu mensaje: correcto'),chatId:peer,message,owner:true,allow:()=>true,canRecall:()=>true});
+ assert.deepEqual(f.sent[0].content.edit,{remoteJid:peer,id:'bot-only',fromMe:true});
+ await executeAction({...f,action:parseAction('retira tu mensaje'),chatId:peer,message,owner:true,allow:()=>true,canRecall:()=>true});
+ assert.deepEqual(f.sent[1].content.delete,{remoteJid:peer,id:'bot-only',fromMe:true});
+});
+test('contacto solo se entrega tras OK del dueño citando su confirmación concreta',async()=>{
+ const f=fixture(),message={key:{fromMe:true,id:'intent'}};
+ const text='Nexus, quiero enviar el contacto de Ana (+593 000 000 000) a Luis (+593 111 111 111) por permiso de Ana';
+ assert.ok(parseContactIntent(text));
+ await handleContactApproval({...f,message,text,chatId:owner,owner:true});
+ assert.equal(f.sent.length,0);assert.match(f.replies[0],/Confirmar tarjeta/);
+ assert.equal(isContactConfirmation({message:quote('incorrecto'),text:'OK',sock:f.sock,chatId:owner}),false);
+ await handleContactApproval({...f,message:quote('reply-1'),text:'OK',chatId:owner,owner:true});
+ assert.equal(f.sent.length,1);assert.equal(f.sent[0].jid,('5931'+'11111111'+'@s.whatsapp.net'));
+ assert.match(f.sent[0].content.contacts.contacts[0].vcard,/FN:Ana/);
+ await handleContactApproval({...f,message:quote('reply-1'),text:'OK',chatId:owner,owner:true});assert.equal(f.sent.length,1);
+});
+test('contacto cancelado y solicitante ajeno nunca reciben tarjeta',async()=>{
+ const f=fixture(),text='envía contacto Ana | +593000000000 | +593111111111 | cita';
+ await handleContactApproval({...f,message:{key:{fromMe:false}},text,chatId:peer,owner:false});
+ assert.equal(f.sent.length,0);
+ await handleContactApproval({...f,message:{key:{fromMe:true}},text,chatId:owner,owner:true});
+ const id='reply-'+f.replies.length;
+ await handleContactApproval({...f,message:quote(id),text:'NO',chatId:owner,owner:true});
+ assert.equal(f.sent.length,0);
+ await handleContactApproval({...f,message:quote(id),text:'OK',chatId:owner,owner:true});assert.equal(f.sent.length,0);
+});
+test('ubicación estática propia no genera ningún mensaje de ubicación a terceros',async()=>{
+ const f=fixture(),action=parseAction('muestra la ubicación exacta'),message=quote('pin',true,owner,{locationMessage:{degreesLatitude:-3.44,degreesLongitude:-79.95}});
+ await executeAction({...f,action,chatId:peer,message,owner:true});
+ assert.doesNotMatch(f.replies[0],/-3\.44/);assert.equal(f.sent.length,0);
+ await executeAction({...f,action,chatId:owner,message,owner:true});
+ assert.match(f.replies[1],/-3\.440000/);assert.equal(f.sent.length,0);
+});
+test('autoauditoría retira únicamente la copia propia y envía registro privado',async()=>{
+ const f=fixture(),audit=createOwnAudit(),expected='*Nexus* una respuesta',base={...f,chatId:peer,sourceId:'incoming',expected,canRecall:()=>true,logger:{info(){},warn(){}}};
+ await audit({...base,sent:{key:{id:'first'},message:{conversation:expected}}});
+ await audit({...base,sent:{key:{id:'second'},message:{conversation:expected}}});
+ assert.deepEqual(f.sent[0].content.delete,{remoteJid:peer,id:'second',fromMe:true});
+ assert.equal(f.sent[1].jid,owner);assert.match(f.sent[1].content.text,/duplicada/);
+ assert.equal(cleanOutput('test '+('gsk_'+'x'.repeat(24))),'test [dato protegido]');
+});

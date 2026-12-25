@@ -13,7 +13,7 @@ function loadAssistant(state, ai = {}, profile = {}) {
   const module = { exports: {} };
   const compile = vm.compileFunction(fs.readFileSync(file, 'utf8'), ['require', 'module', '__dirname'], { filename: file });
   compile((id) => {
-    if (id === '../services/firebase') return {isChatMuted:async()=>false,...state,getChatbotMode:state.getChatbotMode || (async()=>await state.isChatbotEnabled()?'text':'off')};
+    if (id === '../services/firebase') return {isChatMuted:async()=>false,isPrivacyOptOut:async()=>false,setChatPrivacy:async()=>{},...state,getChatbotMode:state.getChatbotMode || (async()=>await state.isChatbotEnabled()?'text':'off')};
     if (id === '../services/owner-messenger') return { handleOwnerRequest:async()=>null };
     if (id === '../services/image-generation') return { imageRequest:()=>null, sendGeneratedImage:async()=>{} };
     if (id === '../services/voice') return { sendVoiceReply: ai.sendVoiceReply || (async () => false) };

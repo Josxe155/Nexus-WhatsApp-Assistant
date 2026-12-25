@@ -20,6 +20,7 @@ function serializeState(fn) {
   return operation;
 }
 const mutedChatsCache = new Map();
+const privacyCache = new Map();
 let globalMemoryVersion=0;
 const chatMemoryVersions=new Map();
 
@@ -59,7 +60,7 @@ function requireReady() {
 
 const safeKey = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 
-async function isChatMuted(chatId) {
+async function isOwnerMuted(chatId) {
   requireReady();
   const key = safeKey(chatId);
   const cached = mutedChatsCache.get(key);
@@ -70,6 +71,35 @@ async function isChatMuted(chatId) {
   const value = snap.exists() && snap.val() === true;
   mutedChatsCache.set(key, { value, expiresAt: Date.now() + STATE_CACHE_MS });
   return value;
+}
+async function isPrivacyOptOut(chatId){
+  requireReady();
+  const key=safeKey(chatId);
+  const cached=privacyCache.get(key);
+  if(cached&&cached.expiresAt>Date.now())return cached.value;
+  const version=chatMemoryVersions.get(key)||0;
+  const snap=await rtdb.ref('nexus/chatbot/privacy/'+key).get();
+  if(version!==(chatMemoryVersions.get(key)||0)&&privacyCache.has(key))return privacyCache.get(key).value;
+  const value=snap.exists()&&snap.val()===true;
+  privacyCache.set(key,{value,expiresAt:Date.now()+STATE_CACHE_MS});
+  if(privacyCache.size>1000)privacyCache.delete(privacyCache.keys().next().value);
+  return value;
+}
+async function isChatMuted(chatId){
+  const muted=await isOwnerMuted(chatId);
+  return muted||await isPrivacyOptOut(chatId);
+}
+async function setChatPrivacy(chatId,optOut){
+  requireReady();
+  if(!/@(?:s\.whatsapp\.net|lid)$/.test(String(chatId||'')))throw new Error('Solo chats privados.');
+  const key=safeKey(chatId);
+  return serializeState(async()=>{
+    const ref=rtdb.ref('nexus/chatbot/privacy/'+key);
+    if(optOut)await ref.set(true);
+    else await ref.remove();
+    privacyCache.set(key,{value:!!optOut,expiresAt:Date.now()+STATE_CACHE_MS});
+    chatMemoryVersions.set(key,(chatMemoryVersions.get(key)||0)+1);
+  });
 }
 async function setChatMuted(chatId, muted) {
   requireReady();
@@ -179,7 +209,7 @@ async function getOwnerActivity() {
 
 module.exports = {
   recordOwnerActivity, getOwnerActivity, memoryAllowed, memoryToken,
-  initializeFirebase, isChatMuted, setChatMuted,
+  initializeFirebase, isChatMuted, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory, clearHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
 };

@@ -166,3 +166,15 @@ test('máximo dos trabajos de IA concurrentes sin compartir conversación',async
  while(resolvers.length)resolvers.shift()();
  assert.deepEqual(await Promise.all(calls),['p0','p1','p2']);assert.equal(max,2);
 });
+
+test('privacidad del interlocutor pausa memoria sin eliminarla ni anular mute del dueño', async()=>{
+ const values=new Map([['nexus/chatbot/enabled/global',true]]);
+ const db={ref:name=>({get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),set:async v=>values.set(name,v),remove:async()=>values.delete(name)})};
+ const firestore=()=>({});const admin={initializeApp:()=>({}),credential:{cert:()=>({})},database:()=>db,firestore};
+ const api=stubLoad('services/firebase.js',{'firebase-admin':admin,'../config':{FIREBASE:{DATABASE_URL:'https://example.invalid',SERVICE_ACCOUNT:{project_id:'test',client_email:'test@example.invalid',private_key:'fake'}}}});
+ await api.initializeFirebase();
+ const jid='100@s.whatsapp.net';assert.ok(await api.memoryToken(jid));
+ await api.setChatPrivacy(jid,true);assert.equal(await api.memoryToken(jid),null);
+ await api.setChatMuted(jid,true);await api.setChatPrivacy(jid,false);assert.equal(await api.isChatMuted(jid),true);
+ await api.setChatMuted(jid,false);assert.ok(await api.memoryToken(jid));
+});

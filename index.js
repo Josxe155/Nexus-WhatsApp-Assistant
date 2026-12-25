@@ -15,6 +15,13 @@ const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
 const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
+const { parseContactIntent,isContactConfirmation }=require('./services/contact-approval');
+const { parseAction }=require('./services/chat-actions');
+const { parseWebSearch }=require('./services/web-search');
+const { createReminderService, isReminderRequest }=require('./services/reminders');
+const { cleanOutput,notifyOwner,createOwnAudit }=require('./services/own-message-audit');
+const ownAudit=createOwnAudit();
+const { updateConnection,startHeartbeat }=require('./services/health');
 const { imageRequest } = require('./services/image-generation');
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
@@ -154,9 +161,23 @@ function newCommandSession() {
 }
 
 let activeSession = newCommandSession();
+const reminderService=createReminderService({
+  getDb:async()=>(await initializeFirebase()).rtdb,
+  canDeliver:async chatId=>activeSession.connected && !!activeSession.sock && getSetting('private')!==false && await isChatbotEnabled() && !await isChatMuted(chatId),
+  send:async(chatId,content)=>{
+    const session=activeSession;
+    if(!session.connected||!session.sock||getSetting('private')===false||!await isChatbotEnabled()||await isChatMuted(chatId))throw Error('Entrega no disponible.');
+    if(session!==activeSession||!session.connected)throw Error('Conexión no disponible.');
+    const sent=await session.sock.sendMessage(chatId,content);
+    if(!sent?.key?.id)throw Error('Entrega no confirmada.');
+    rememberAssistantReply(chatId,sent.key.id,'text');
+    return sent;
+  },
+  logger,
+});
 
 // Ventana móvil: esperar dos segundos sin nuevos mensajes, máximo ocho por tanda.
-function collectAssistantBatch(session, key, message, body, explicit=false) {
+function collectAssistantBatch(session, key, message, body, explicit=false,live=false) {
   let batch=session.assistantBatches.get(key);
   const isFirst=!batch;
   if(!batch){
@@ -164,7 +185,7 @@ function collectAssistantBatch(session, key, message, body, explicit=false) {
     batch.promise=new Promise(resolve=>{batch.resolve=resolve;});
     session.assistantBatches.set(key,batch);
   }
-  batch.entries.push({message,body,explicit});
+  batch.entries.push({message,body,explicit,live});
   if(batch.timer)clearTimeout(batch.timer);
   const generation=++batch.generation;
   const delay=Math.max(0,Math.min(2000,8000-(Date.now()-batch.started)));
@@ -199,16 +220,20 @@ let reconnectAttempts = 0;
 
 const sentIds = new Set();
 const assistantSentIds = new Map();
-function rememberAssistantReply(chatId,id) {
+function rememberAssistantReply(chatId,id,type='text') {
   if(!id)return;
-  assistantSentIds.set(id,chatId);
+  assistantSentIds.set(id,{chatId,type});
   if(assistantSentIds.size>500)assistantSentIds.delete(assistantSentIds.keys().next().value);
+}
+function canRecall(jid,id,operation='recall'){
+  const item=assistantSentIds.get(id);
+  return !!item&&item.chatId===jid&&(operation!=='edit'||item.type==='text');
 }
 function isNexusQuote(message,sock,chatId) {
   const content=unwrapMessage(message?.message);
   const ctx=content?.extendedTextMessage?.contextInfo || content?.imageMessage?.contextInfo || content?.videoMessage?.contextInfo || content?.documentMessage?.contextInfo || content?.audioMessage?.contextInfo;
   if(!ctx?.stanzaId||!ctx.quotedMessage)return false;
-  if(assistantSentIds.get(ctx.stanzaId)===chatId)return true;
+  if(canRecall(chatId,ctx.stanzaId))return true;
   // Después de reiniciar, una cita al texto con marca Nexus del propio número también sirve.
   const own=[sock?.user?.id,sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@'));
   const participant=String(ctx.participant||'').replace(/:\d+@/,'@');
@@ -285,8 +310,10 @@ async function handleMessage(message, session, live = false) {
 
   // El modo automático es global; #mute/#unmute permiten excluir un chat concreto.
   const selfChat = [session.sock?.user?.id,session.sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@')).includes(chatId.replace(/:\d+@/, '@'));
-  let manualInvocation = !isGroup && /^@nexus(?:\s|[,:]|$)/i.test(body);
-  const ownerInvocation = fromMe && !isGroup && ((selfChat && !!imageRequest(body)) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
+  const contactConfirm=isContactConfirmation({message,text:body,sock:session.sock,chatId});
+  const contactRequest=fromMe&&selfChat&&!!parseContactIntent(body);
+  let manualInvocation = !isGroup && (/^@nexus(?:\s|[,:]|$)/i.test(body)||contactConfirm||contactRequest);
+  const ownerInvocation = fromMe && !isGroup && (contactConfirm||contactRequest||(selfChat && (!!imageRequest(body)||!!parseAction(body)||!!parseWebSearch(body)||isReminderRequest(body))) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
   // Encolar antes de las consultas de red, para preservar la hora real de llegada.
   if (!plugin && !body.startsWith('#') && (!fromMe || ownerInvocation)) plugin=assistantPlugin;
   if (!plugin || !firstTime(message, session.handledIds,plugin===assistantPlugin?limitId(message.key,senderId):undefined)) return;
@@ -299,7 +326,7 @@ async function handleMessage(message, session, live = false) {
   if ((!automaticAssistant&&plugin===assistantPlugin) || plugin.command === '#voz') {
     try {
       const muted = await isChatMuted(chatId);
-      if (muted && !(owner && ['#on', '#off', '#unmute', '#estado', '#bio', '#voz', '#tts'].includes(cmd))) return;
+      if (muted && cmd!=='#privacidad' && !(owner && ['#on', '#off', '#unmute', '#estado', '#bio', '#voz', '#tts', '#diagnostico', '#perfil'].includes(cmd))) return;
     } catch (error) {
       logger.error(`No se pudo verificar el estado persistente: ${error.message}`);
       return;
@@ -312,9 +339,10 @@ async function handleMessage(message, session, live = false) {
 
   // No se descarta el primer mensaje. Se agrupan los mensajes privados normales.
   let assistantMessages;
+  let liveAction=live;
   if (automaticAssistant) {
     const canonical = limitId(message.key,senderId);
-    const pending = collectAssistantBatch(session, `${canonical}:${fromMe?'self':'peer'}`, message, body, manualInvocation);
+    const pending = collectAssistantBatch(session, `${canonical}:${fromMe?'self':'peer'}`, message, body, manualInvocation,live);
     if (!pending) return;
     let batch = await pending;
     manualInvocation=batch.some(item=>item.explicit);
@@ -327,6 +355,7 @@ async function handleMessage(message, session, live = false) {
     }
     assistantMessages = batch.map(item=>item.message);
     message = batch.at(-1).message;
+    liveAction=batch.every(item=>item.live);
     body = batch.map(item=>item.body).filter(Boolean).join('\n');
     logger.info(`[NWA] Lote privado: ${batch.length} mensaje(s), una respuesta.`);
   }
@@ -341,12 +370,13 @@ async function handleMessage(message, session, live = false) {
   };
   const reply = async (txt, {skipTyping=false} = {}) => {
     try {
-      const content = { text: `*Nexus* ${txt}` };
+      const content = { text: plugin===assistantPlugin?cleanOutput(`*Nexus* ${txt}`):`*Nexus* ${txt}` };
       if (plugin === assistantPlugin) {
         if (!skipTyping && !await showAssistantTyping()) return;
         const sent = await sendAssistantMessage(session.sock, chatId, content, { quoted: message });
         rememberSent(sent?.key?.id);
         rememberAssistantReply(chatId,sent?.key?.id);
+        if(sent?.key?.id)void ownAudit({sock:session.sock,chatId,sent,sourceId:message.key.id,expected:content.text,canRecall,logger,allowSameText:!body.startsWith('#')});
         return sent;
       }
       return await session.sock.sendMessage(chatId, content, { quoted: message });
@@ -382,7 +412,7 @@ async function handleMessage(message, session, live = false) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping, {manualInvocation}));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping, {manualInvocation,selfChat,liveAction,reminderService,canRecall,registerSent:rememberAssistantReply,notifyOwner}));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {
@@ -577,6 +607,7 @@ async function connectToWhatsApp() {
         if (!opened) cachedVersion = null;
         const error = lastDisconnect?.error;
         const code = error?.output?.statusCode ?? error?.data?.reason ?? error?.statusCode;
+        updateConnection(false,code);
         const loggedOut = code === DisconnectReason.loggedOut;
         logger.warn(`Conexión cerrada. Código: ${code}. Detalle: ${error?.message || 'sin detalle'}.`);
         if (code === 403) logger.error('Código 403: WhatsApp suspendió este número.');
@@ -623,6 +654,7 @@ async function connectToWhatsApp() {
       if (connection === 'open') {
         opened = true;
         session.connected = true;
+        updateConnection(true);
         wakeSession(session);
         wasConnected = true;
         reconnectAttempts = 0;
@@ -675,6 +707,15 @@ printBanner().finally(async () => {
   console.log('Nexus Assistant | WhatsApp + Stickers + IA\n');
   try {
     await initializeFirebase();
+    startHeartbeat({getDb:async()=>(await initializeFirebase()).rtdb,logger,notify:async text=>{
+      const session=activeSession;
+      if(!session?.connected||!session.sock)throw new Error('WhatsApp desconectado');
+      const jid=String(session.sock.user?.id||'').replace(/:\d+@/,'@');
+      if(!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(jid))throw new Error('Destino propio no confirmado');
+      const sent=await session.sock.sendMessage(jid,{text});
+      if(!sent?.key?.id)throw new Error('Aviso sin confirmación');
+    }});
+    reminderService.start();
     connectToWhatsApp();
     checkProviders(logger).catch(() => logger.warn('[IA] Diagnóstico de acceso no disponible.'));
   } catch (error) {

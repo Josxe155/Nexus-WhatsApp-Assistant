@@ -55,7 +55,7 @@ function classify(text,profile,waiting) {
   if(waiting&&/^(?:si|claro|vale|ok|de acuerdo)[.! ]*$/.test(t))return {kind:'ask'};
   return null;
 }
-async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,now=Date.now()}) {
+async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},now=Date.now()}) {
   const profile=loadProfile();
   if(!profile||!privateJid(chatId))return null;
   const self=selfJid(sock);
@@ -94,6 +94,7 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
     const who=privateJid(sender)?sender:'contacto privado';
     const result=await sock.sendMessage(self,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
     if(!result?.key?.id)throw new Error('Envío no confirmado');
+    onSent(self,result.key.id,'text');
     pending.delete(key);
     return 'Le envié tu recado a '+profile.display+'. Podrá verlo cuando abra su WhatsApp.';
   }catch{

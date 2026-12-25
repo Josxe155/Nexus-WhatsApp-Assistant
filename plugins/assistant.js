@@ -1,16 +1,21 @@
 'use strict';
 
 const {
-  isChatMuted, setChatMuted, isChatbotEnabled, setChatbotEnabled, getChatbotMode,
+  isChatMuted, setChatMuted, isPrivacyOptOut, setChatPrivacy, isChatbotEnabled, setChatbotEnabled, getChatbotMode,
 } = require('../services/firebase');
 const { respond, hasMedia, describeStoredMedia } = require('../services/nwa-chatbot');
 const { sendVoiceReply } = require('../services/voice');
 const { imageRequest, sendGeneratedImage } = require('../services/image-generation');
+const { isReminderRequest }=require('../services/reminders');
+const { parseContactIntent,handleContactApproval }=require('../services/contact-approval');
+const { parseAction,executeAction,maybeReact }=require('../services/chat-actions');
+const { parseWebSearch,buscarWeb }=require('../services/web-search');
+const { snapshot:healthSnapshot }=require('../services/health');
 const { handleOwnerRequest } = require('../services/owner-messenger');
 const { updateAssistantProfileStatus, readAssistantProfileStatus, LABELS } = require('../utils/profileStatus');
 
 const command = '#chat';
-const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio'];
+const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio', '#diagnostico', '#privacidad', '#perfil'];
 
 function senderIdOf(message) {
   return String(message.key.participant || message.key.remoteJid || '').replace(/:\d+@/, '@');
@@ -29,7 +34,13 @@ function help() {
     '› `#traducir <idioma y texto>` / `#corregir <texto>` — Herramientas de escritura.',
     '› `#on` / `#off` — Solo texto / apagar la IA global.',
     '› `#mute` / `#unmute` — Silenciar o habilitar este chat (solo owner).',
-    '› `#estado` — Consultar el estado del bot.',
+    '› `#estado` / `#diagnostico` — Estado del bot, diagnóstico del propietario.',
+    '› `#privacidad off/on` — Pausar o habilitar la IA y su memoria de este chat.',
+    '› `#perfil` — Información básica del propio perfil (solo propietario).',
+    '› “Recuérdame…”, “crea una encuesta…” o “busca en internet…” — Utilidades por texto natural.',
+    '› Cita un mensaje y escribe “reacciona con 👍”.',
+    '› Desde tu propio chat: “envía contacto Nombre | número | destinatario | motivo”; confirma citando la solicitud.',
+    '› Propietario: cita una respuesta de Nexus para solicitar “retira tu mensaje” o “edita tu mensaje: …”.',
     '› `#bio` — Comprobar la biografía actual de WhatsApp (solo propietario).',
     '› `#actividad` / `#quien` — Consultar la última actividad o identidad del propietario.',
     '› `#recado <mensaje>` — Enviar un recado al propietario.',
@@ -39,7 +50,7 @@ function help() {
   ].join('\n');
 }
 
-async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false}={}) {
+async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false,selfChat=false,liveAction=true,reminderService,canRecall=()=>false,registerSent=()=>{},notifyOwner=async()=>false}={}) {
   if (isGroup || !privateChat(message)) return;
   const chatId = message.key.remoteJid;
   manualInvocation=manualInvocation||/^@nexus(?:[,:]|\s|$)/i.test(body);
@@ -66,9 +77,26 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     const muted = cmd === '#mute';
     await setChatMuted(chatId, muted);
     console.info('[NWA] Chat privado: '+(muted?'silenciado, memoria pausada':'habilitado'));
-    return reply(muted ? '🔇 Este chat quedó silenciado para Nexus Assistant. No guardaré nuevos mensajes en la memoria de este chat.' : '🔊 Este chat volvió a estar habilitado. La IA y su memoria dependen del modo global.');
+    return reply(muted ? '🔇 Este chat quedó silenciado para Nexus Assistant. No guardaré nuevos mensajes en la memoria de este chat.' : '🔊 Silencio del propietario retirado. La IA y su memoria dependen del modo global y de la privacidad elegida por el usuario.');
   }
 
+  if(cmd==='#privacidad'){
+    if(['on','off'].includes(lowerArg)){
+      await setChatPrivacy(chatId,lowerArg==='off');
+      return reply(lowerArg==='off'?'Privacidad activada: Nexus no responderá ni guardará nuevos mensajes de este chat. El historial anterior no se elimina.':'Quité tu pausa de privacidad. Si el propietario mantiene el silencio, el chat seguirá silenciado.');
+    }
+    return reply('Privacidad de este chat: '+(await isPrivacyOptOut(chatId)?'Pausado':'Habilitado')+'. Usa #privacidad off para pausar la IA y la memoria, o #privacidad on para quitar tu pausa. El historial anterior no se elimina.');
+  }
+  if(cmd==='#diagnostico'){
+    if(!owner)return reply('Solo el propietario puede consultar el diagnóstico.');
+    const h=healthSnapshot(),mode=await getChatbotMode();
+    return reply('🩺 Diagnóstico Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo: '+mode+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nÚltimo heartbeat Firebase: '+(h.lastWrite?new Date(h.lastWrite).toLocaleString('es-EC',{timeZone:'America/Guayaquil'}):'sin confirmación')+(h.lastError?' (último intento falló)':''));
+  }
+  if(cmd==='#perfil'){
+    if(!owner||!selfChat)return reply('Consulta el perfil únicamente desde tu chat personal de WhatsApp.');
+    const observed=await readAssistantProfileStatus(sock);
+    return reply('Perfil Nexus vinculado\nNombre visible: '+String(sock?.user?.name||'No disponible').slice(0,100)+'\nBiografía: '+(observed.available?(observed.status||'vacía'):'No verificable')+'\nNo se consultaron contactos ni otros perfiles.');
+  }
   if (cmd === '#bio') {
     if(!owner)return reply('⛔ Solo el propietario puede consultar la biografía del bot.');
     const expected=await isChatbotEnabled()?LABELS.on:LABELS.off;
@@ -106,9 +134,30 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   if (!prompt && !media) return manualInvocation?reply('Escribe @Nexus seguido de tu pregunta.'):undefined;
   try {
     if (await isChatMuted(chatId) || (!manualInvocation&&!await isChatbotEnabled())) return;
+    const enabled=async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId);
+    if(!liveAction&&(parseContactIntent(prompt)||isReminderRequest(prompt)||parseAction(prompt)))return;
+    if(liveAction&&await handleContactApproval({message,text:prompt,sock,chatId,owner,reply,registerSent,canSend:async jid=>!await isChatMuted(jid)}))return;
+    const action=parseAction(prompt);
+    if(action){
+      if(!liveAction)return;
+      return await executeAction({action,chatId,message,sock,owner,canRecall,enabled,reply,registerSent,notifyOwner});
+    }
+    if(reminderService&&liveAction&&(!message.key.fromMe||selfChat)){
+      const reminder=await reminderService.handle({chatId,text:prompt,messageId:message.key.id});
+      if(reminder){if(reminder.text&&await enabled())return reply(reminder.text);return;}
+    }
+    const search=parseWebSearch(prompt);
+    if(search){
+      const answer=await buscarWeb({chatId,...search});
+      if(!await enabled())return;
+      if(manualInvocation||await getChatbotMode()==='text')return reply(answer);
+      if(showTyping&&!await showTyping())return;
+      await sendVoiceReply(sock,message,answer,{onSent:registerSent});
+      return;
+    }
     const generate = !media ? imageRequest(prompt) : null;
-    if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply,{manualInvocation});
-    const ownerAnswer = cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId)}) : null;
+    if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply,{manualInvocation,onSent:registerSent});
+    const ownerAnswer = cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId),onSent:registerSent}) : null;
     const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation});
     if (answer) {
       if(manualInvocation){if(!await isChatMuted(chatId))return reply(answer);return;}
@@ -120,12 +169,12 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
           if (current === 'text') return reply(answer,{skipTyping:true});
           if (current !== 'voice') return;
           // Solo audio: jamás duplicar el contenido como mensaje de texto.
-          await sendVoiceReply(sock,message,answer);
+          await sendVoiceReply(sock,message,answer,{onSent:registerSent});
         } catch (_) {
           console.warn('[TTS] No se pudo enviar una respuesta de voz.');
           if (await getChatbotMode()==='voice') await reply('No pude generar la nota de voz. Puedes usar #on para recibir texto.',{skipTyping:true});
         }
-      } else if (mode === 'text') await reply(answer);
+      } else if (mode === 'text') { const sent=await reply(answer); if(liveAction&&sent?.key?.id)await maybeReact({chatId,message,sock,text:prompt,enabled}); }
     }
   } catch (error) {
     console.error('[AI]', error.message);
