@@ -59,3 +59,15 @@ test('un comando explícito puede reintentar el estado tras un fallo inicial, si
   assert.equal(await updateAssistantProfileStatus(sock, true, logger), true);
   assert.equal(calls, 2, 'después del éxito no debe repetir la misma actualización');
 });
+
+test('consulta de biografía verifica únicamente el número vinculado y distingue un resultado vacío',async()=>{
+ const {readAssistantProfileStatus}=require('../utils/profileStatus');
+ const calls=[];
+ const sock={user:{id:'100:1@s.whatsapp.net'},fetchStatus:async jid=>{calls.push(jid);return [{id:jid,status:{status:LABELS.on}}]}};
+ assert.deepEqual(await readAssistantProfileStatus(sock),{available:true,status:LABELS.on});
+ assert.deepEqual(calls,['100@s.whatsapp.net']);
+ sock.fetchStatus=async()=>[{status:{status:null}}];
+ assert.deepEqual(await readAssistantProfileStatus(sock),{available:true,status:''});
+ sock.fetchStatus=async()=>undefined;
+ assert.deepEqual(await readAssistantProfileStatus(sock),{available:false});
+});

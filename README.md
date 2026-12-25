@@ -54,7 +54,7 @@ La IA no procesa mensajes ni responde en grupos, incluso para el propietario y c
    npm start
    ```
 
-Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión de Baileys, números privados, códigos de vinculación, archivos de configuración reales ni datos de usuarios.
+Utiliza únicamente `index.js` como punto de entrada. Los módulos antiguos de `src/iniciar-nexus.js` no equivalen al bot actual y no deben iniciarse en paralelo. No publiques ni compartas la sesión de Baileys, números privados, códigos de vinculación, archivos de configuración reales ni datos de usuarios.
 
 ## 💬 Chatbot y modo de voz
 
@@ -71,7 +71,8 @@ Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión d
 | `#chat <mensaje>` / `#ai <mensaje>` | Consulta manual en privado |
 | `#on` / `#off` | Solo texto / apagar IA global (solo propietario) |
 | `#mute` / `#unmute` | Silenciar o reactivar un chat (solo propietario) |
-| `#estado` | Consultar estado |
+| `#estado` | Consultar modo, silencio, memoria e invocación manual |
+| `#bio` | Comprobar si la biografía del número vinculado coincide con el modo (solo propietario) |
 | «Genera / haz / realiza una imagen de…» | Generar una imagen real en privado, sin hashtag |
 | `#voz` / `#tts` | Consultar estado y ayuda de voz |
 | `#voz on` / `#voz off` | Solo notas de voz / solo texto (global, solo propietario) |
@@ -83,7 +84,7 @@ El último comando global sustituye al anterior. El estado persiste en Firebase;
 - El punto de entrada de Node.js es `index.js`; las funciones se organizan en `plugins/`, `services/`, `utils/` y `src/`.
 - Groq `openai/gpt-oss-20b` (razonamiento bajo) procesa texto; Gemini `gemini-3.5-flash-lite` analiza medios y documentos actuales. OpenRouter `openrouter/free` es el primer respaldo para texto y visión; Pollinations es el respaldo adicional y selecciona dinámicamente su catálogo oficial gratuito. No se eligen modelos de pago. Si el catálogo oficial gratuito está vacío, el respaldo clásico anónimo de texto/imagen conserva su límite de 45 segundos, sin compras de saldo. La existencia de un modelo en el catálogo no garantiza cuota ni acceso con una clave específica. Ajustes privados opcionales: `GROQ_TEXT_MODEL` y `GEMINI_VISION_MODEL`.
 - `services/firebase.js` es la única inicialización de Firebase Admin. Realtime Database almacena estados y ajustes por chat; Firestore almacena hasta 32 mensajes recientes por chat/remitente. El contexto textual se limita a 12.000 caracteres, priorizando la consulta actual y las intervenciones recientes. La memoria no tiene caducidad automática. El modo apagado y los chats silenciados no leen ni guardan nuevo contexto. Los controles y guardados se serializan para respetar el último cambio confirmado. Para medios ya analizados se conservan tipo, MIME, tamaño y descripción como contexto acotado; no se almacenan copias de las fotos, buffers, enlaces privados ni claves de cifrado.
-- Las solicitudes explícitas de imagen (por ejemplo, «genera una imagen de un gato») se envían a Pollinations con un modelo oficial del catálogo `free=true` o la API Classic documentada si el catálogo está vacío o no hay clave. Classic permite una imagen cada 45 segundos por IP y no requiere pago. Se respetan los límites; no se reintentan peticiones rechazadas. Solo se anuncia éxito cuando se recibe y envía una imagen válida. Los adjuntos privados se analizan automáticamente sin caption ni comando. Gemini recibe imágenes, stickers, video y PDF; en respaldo gratuito OpenRouter recibe imágenes o una muestra de fotogramas del video (no video completo), y texto extraído de PDF/DOCX/texto. Si no hay contenido legible, se informa sin inventar. No se analizan medios de visualización única. Los medios tienen un límite de 12 MiB y los documentos de 16 MiB.
+- Las solicitudes explícitas de imagen (por ejemplo, «genera una imagen de un gato») se envían a Pollinations con un modelo oficial del catálogo `free=true` o la API Classic documentada si el catálogo está vacío o no hay clave. Classic permite una imagen cada 45 segundos por IP y no requiere pago. Se respetan los límites; no se reintentan peticiones rechazadas. Solo se anuncia éxito cuando se recibe y envía una imagen válida. Los adjuntos privados se analizan automáticamente sin caption ni comando. Gemini recibe imágenes, stickers, video y PDF; en respaldo gratuito OpenRouter recibe imágenes o una muestra de fotogramas del video (no video completo), y texto extraído de PDF/DOCX/texto. Si no hay contenido legible, se informa sin inventar. No se analizan medios de visualización única. Los medios tienen un límite de 12 MiB y documentos de 16 MiB, aplicado también mientras se descargan por flujo. El análisis admite hasta dos trabajos simultáneos; limita la expansión de DOCX, los PDF de respaldo a 30 páginas de texto y no intenta recuperar visualización única.
 - La sesión de Baileys y las funciones de stickers originales se conservan. El archivo de referencia de otro bot contenía unos 324 comandos con una arquitectura diferente; no se importó en bloque ni se incorporaron módulos de pago u ofuscados.
 
 ## 🔐 Seguridad y privacidad

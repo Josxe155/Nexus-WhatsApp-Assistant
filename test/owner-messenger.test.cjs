@@ -43,3 +43,9 @@ test('actividad solo registra mensajes propios en chats privados y fecha válida
  for(const [fromMe,jid] of [[true,'200@s.whatsapp.net'],[false,'200@s.whatsapp.net'],[true,'200@g.us']])await f.observeOwner({key:{fromMe,remoteJid:jid},message:{conversation:'contenido no almacenado'},messageTimestamp:t});
  assert.deepEqual(f.recorded,[t*1000]);
 });
+
+test('dos solicitudes concurrentes del mismo recado no se reenvían dos veces',async()=>{
+ const f=fixture();
+ await Promise.all([f.req('#recado prueba'),f.req('#recado prueba')]);
+ assert.equal(f.sent.length,1);
+});

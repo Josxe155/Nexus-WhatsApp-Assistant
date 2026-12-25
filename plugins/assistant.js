@@ -7,10 +7,10 @@ const { respond, hasMedia, describeStoredMedia } = require('../services/nwa-chat
 const { sendVoiceReply } = require('../services/voice');
 const { imageRequest, sendGeneratedImage } = require('../services/image-generation');
 const { handleOwnerRequest } = require('../services/owner-messenger');
-const { updateAssistantProfileStatus } = require('../utils/profileStatus');
+const { updateAssistantProfileStatus, readAssistantProfileStatus, LABELS } = require('../utils/profileStatus');
 
 const command = '#chat';
-const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir', '#medios'];
+const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio'];
 
 function senderIdOf(message) {
   return String(message.key.participant || message.key.remoteJid || '').replace(/:\d+@/, '@');
@@ -30,6 +30,7 @@ function help() {
     '› `#on` / `#off` — Solo texto / apagar la IA global.',
     '› `#mute` / `#unmute` — Silenciar o habilitar este chat (solo owner).',
     '› `#estado` — Consultar el estado del bot.',
+    '› `#bio` — Comprobar la biografía actual de WhatsApp (solo propietario).',
     '› `#actividad` / `#quien` — Consultar la última actividad o identidad del propietario.',
     '› `#recado <mensaje>` — Enviar un recado al propietario.',
     '› `#medios` — Consultar metadatos de los últimos archivos de este chat.',
@@ -68,6 +69,12 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     return reply(muted ? '🔇 Este chat quedó silenciado para Nexus Assistant. No guardaré nuevos mensajes en la memoria de este chat.' : '🔊 Este chat volvió a estar habilitado. La IA y su memoria dependen del modo global.');
   }
 
+  if (cmd === '#bio') {
+    if(!owner)return reply('⛔ Solo el propietario puede consultar la biografía del bot.');
+    const expected=await isChatbotEnabled()?LABELS.on:LABELS.off;
+    const observed=await readAssistantProfileStatus(sock);
+    return reply('🪪 *Biografía Nexus*\nEsperada: '+expected+'\n'+(observed.available?(observed.status===expected?'WhatsApp confirmó que coincide.':observed.status?'WhatsApp devolvió una biografía diferente.':'WhatsApp devolvió una biografía vacía.'):'WhatsApp no devolvió un valor verificable; no puedo confirmar la biografía visible.'));
+  }
   if (cmd === '#estado') {
     const [mode, muted] = await Promise.all([
       getChatbotMode(), isChatMuted(chatId),
@@ -78,6 +85,8 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
       `› Chatbot global: ${mode === 'voice' ? 'Solo voz 🔊' : enabled ? 'Solo texto ✅' : 'Desactivado ⏸️'}`,
       `› Este chat: ${muted ? 'Silenciado 🔇' : 'Habilitado 🔊'}`,
       `› Chat automático: ${muted ? 'Pausado en este chat 🔇' : enabled ? 'Activo en este chat ✅' : 'Inactivo ❌'}`,
+      `› @Nexus manual: ${muted?'Bloqueado por silencio':'Disponible'}`,
+      `› Memoria: ${enabled&&!muted?'Activa':'Pausada'}`,
     ].join('\n'));
   }
 

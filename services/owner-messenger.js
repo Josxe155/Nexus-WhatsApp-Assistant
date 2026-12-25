@@ -39,7 +39,7 @@ function formatActivity(ms,zone) {
 }
 function hasAlias(text,profile) {
   const t=normalize(text);
-  return profile.aliases.some(alias=>t.includes(normalize(alias)));
+  return profile.aliases.some(alias=>(' '+t.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+normalize(alias).replace(/[^\p{L}\p{N}]+/gu,' ')+' '));
 }
 function classify(text,profile,waiting) {
   const raw=String(text||'').trim();
@@ -84,6 +84,8 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
   const last=recent.get(key)||0;
   if(now-last<60_000)return 'Espera un minuto antes de enviar otro recado.';
   if(!await enabled())return null;
+  if(eventKey&&recent.has(eventKey))return 'Ese recado ya fue procesado.';
+  if(now-(recent.get(key)||0)<60_000)return 'Espera un minuto antes de enviar otro recado.';
   // Reservar antes del await para evitar duplicados concurrentes.
   bounded(recent,key,now);
   if(eventKey)bounded(recent,eventKey,now);

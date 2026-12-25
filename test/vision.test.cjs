@@ -97,3 +97,16 @@ test('catálogo oficial vacío utiliza Classic gratis una vez y respeta espera d
  await assert.rejects(generarImagenGratis('otro gato',mock),/45 segundos/);assert.equal(classicCalls,1);}
  finally{if(before===undefined)delete process.env.POLLINATIONS_API_KEY;else process.env.POLLINATIONS_API_KEY=before;}
 });
+
+test('descarga por flujo rechaza tamaño real excesivo aunque no se declare',async()=>{
+ const {leerStreamAcotado}=await import('../src/modulos/archivos.js');
+ const {Readable}=require('node:stream');
+ assert.deepEqual(await leerStreamAcotado(Readable.from([Buffer.from('ab'),Buffer.from('cd')]),4),Buffer.from('abcd'));
+ await assert.rejects(()=>leerStreamAcotado(Readable.from([Buffer.from('ab'),Buffer.from('cde')]),4),/límite/);
+});
+test('no procesa visualización única envuelta ni DOCX con directorio inválido',async()=>{
+ const {prepararContenidoUsuario,docxDentroDeLimite}=await import('../src/modulos/archivos.js');
+ const msg={message:{ephemeralMessage:{message:{viewOnceMessageV2:{message:{imageMessage:{}}}}}}};
+ assert.equal((await prepararContenidoUsuario(null,msg)).tipo,'no_soportado');
+ assert.equal(docxDentroDeLimite(Buffer.from('archivo dudoso')),false);
+});

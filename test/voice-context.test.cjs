@@ -30,7 +30,7 @@ test('last global mode wins; owner only, private voice, no groups, full audio', 
   const firebase = {
     getChatbotMode: async () => mode,
     isChatMuted: async () => false,
-    setChatbotMode: async value => { mode = value; },
+    setChatbotMode: async value => { if(value==='voice-off'){if(mode!=='off')mode='text';}else mode=value;return mode; },
   };
   const voice = stubLoad('services/voice.js', {'./firebase': firebase});
   const plugin = stubLoad('plugins/voice.js', {'../services/voice':voice, '../services/firebase':firebase, '../utils/profileStatus':{updateAssistantProfileStatus:async()=>true}});
@@ -84,6 +84,8 @@ test('Firebase global mode migrates boolean and replaces previous state', async 
   assert.equal(await firebase.getChatbotMode(),'off');
   assert.equal(await firebase.isChatbotEnabled(),false);
   await Promise.all([firebase.setChatbotMode('voice'),firebase.setChatbotEnabled(true),firebase.setChatbotMode('voice'),firebase.setChatbotEnabled(false)]);
+  assert.equal(await firebase.getChatbotMode(),'off');
+  assert.equal(await firebase.setChatbotMode('voice-off'),'off');
   assert.equal(await firebase.getChatbotMode(),'off');
 });
 
@@ -143,4 +145,24 @@ test('un lote genera una sola respuesta y la siguiente consulta recupera el cont
  active=false;
  await engine.respond(jid,jid,msg('@Nexus puntual'),null,'puntual',[],{...opts,manualInvocation:true});
  assert.equal(calls[2],'puntual');assert.equal(history.length,4);
+});
+
+test('diagnóstico distingue autenticación, modelo, cuota y conexión sin copiar detalles',async()=>{
+ const {clasificarFallo,esErrorDeTokensOCuota}=await import('../src/modulos/inteligencia.js');
+ assert.equal(clasificarFallo({response:{status:401}}),'autenticación o permisos');
+ assert.equal(clasificarFallo({response:{status:404}}),'modelo no disponible');
+ assert.equal(esErrorDeTokensOCuota({response:{status:403}}),false);
+ assert.equal(esErrorDeTokensOCuota({code:'FREE_LIMIT'}),true);
+ assert.equal(esErrorDeTokensOCuota({response:{status:429}}),true);
+});
+
+test('máximo dos trabajos de IA concurrentes sin compartir conversación',async()=>{
+ let running=0,max=0;const resolvers=[];
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>null,isChatMuted:async()=>false}});
+ const opts={manualInvocation:true,loadIntelligence:async()=>({responderTextoConIA:async p=>{running++;max=Math.max(max,running);await new Promise(r=>resolvers.push(r));running--;return p}}),loadFiles:async()=>({prepararContenidoUsuario:async(_s,m)=>({tipo:'texto',texto:m.message.conversation})})};
+ const calls=Array.from({length:3},(_,i)=>{const jid=i+'@s.whatsapp.net';return engine.respond(jid,jid,{key:{remoteJid:jid},message:{conversation:'p'+i}},null,'p'+i,[],opts);});
+ await new Promise(r=>setImmediate(r));assert.equal(running,2);
+ resolvers.shift()();await new Promise(r=>setImmediate(r));assert.equal(running,2);
+ while(resolvers.length)resolvers.shift()();
+ assert.deepEqual(await Promise.all(calls),['p0','p1','p2']);assert.equal(max,2);
 });

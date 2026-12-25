@@ -12,15 +12,14 @@ async function handler(message, sock, reply, isGroup, body, owner = false) {
     if (arg === 'on') {
       await setChatbotMode('voice');
       await updateAssistantProfileStatus(sock, true, console, true);
-      return reply('🔊 *Nexus activado: solo voz.* Solo chats privados habilitados. #on para solo texto; #off para apagar IA.');
+      return reply('🔊 *Nexus activado: solo voz.* Solo chats privados habilitados. #on para solo texto; #off para apagar respuestas automáticas; @Nexus sigue disponible en privados no silenciados.');
     }
-    const mode = await getChatbotMode();
+    const mode = await setChatbotMode('voice-off');
     if (mode === 'off') return reply('⏸️ Nexus ya está apagado. Usa #on para activarlo con solo texto.');
-    await setChatbotMode('text');
     await updateAssistantProfileStatus(sock, true, console, true);
     return reply('✅ *Modo global: solo texto.* El audio queda desactivado.');
   }
   const mode = await getChatbotMode();
-  return reply(`🎙️ Modo global: ${mode === 'voice' ? 'Solo voz' : mode === 'text' ? 'Solo texto' : 'Apagado'}.\n#voz on — Solo voz (Google TTS recibe las respuestas).\n#on — Solo texto.\n#off — Apagar IA.\nSolo el propietario cambia estos modos; no funcionan en grupos.`);
+  return reply(`🎙️ Modo global: ${mode === 'voice' ? 'Solo voz' : mode === 'text' ? 'Solo texto' : 'Apagado'}.\n#voz on — Solo voz (Google TTS recibe las respuestas).\n#on — Solo texto.\n#off — Apagar respuestas automáticas.\nSolo el propietario cambia estos modos; no funcionan en grupos.`);
 }
 module.exports = { command: '#voz', aliases: ['#tts'], handler };

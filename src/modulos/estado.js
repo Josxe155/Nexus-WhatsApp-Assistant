@@ -59,17 +59,26 @@ async function leerEstado() {
     const raw = await fs.readFile(archivoEstado, 'utf8');
     return mezclarEstado(estadoBase, JSON.parse(raw));
   } catch {
-    await fs.mkdir(path.dirname(archivoEstado), { recursive: true });
-    await fs.writeFile(archivoEstado, JSON.stringify(estadoBase, null, 2));
+    try { await fs.mkdir(path.dirname(archivoEstado), { recursive: true });
+      await fs.writeFile(archivoEstado, JSON.stringify(estadoBase, null, 2), {mode:0o600});
+    }catch{}
     return structuredClone(estadoBase);
   }
 }
 
 export const estado = await leerEstado();
 
+let colaEstado = Promise.resolve();
 export async function guardarEstado() {
-  await fs.mkdir(path.dirname(archivoEstado), { recursive: true });
-  await fs.writeFile(archivoEstado, JSON.stringify(estado, null, 2));
+  const snapshot=JSON.stringify(estado,null,2);
+  const guardar=colaEstado.catch(()=>{}).then(async()=>{
+    await fs.mkdir(path.dirname(archivoEstado), {recursive:true});
+    const temporal=archivoEstado+'.tmp';
+    await fs.writeFile(temporal,snapshot,{mode:0o600});
+    await fs.rename(temporal,archivoEstado);
+  });
+  colaEstado=guardar;
+  return guardar;
 }
 
 export async function sumarEstadistica(nombre) {

@@ -299,7 +299,7 @@ async function handleMessage(message, session, live = false) {
   if ((!automaticAssistant&&plugin===assistantPlugin) || plugin.command === '#voz') {
     try {
       const muted = await isChatMuted(chatId);
-      if (muted && !(owner && ['#on', '#off', '#unmute', '#estado', '#voz', '#tts'].includes(cmd))) return;
+      if (muted && !(owner && ['#on', '#off', '#unmute', '#estado', '#bio', '#voz', '#tts'].includes(cmd))) return;
     } catch (error) {
       logger.error(`No se pudo verificar el estado persistente: ${error.message}`);
       return;

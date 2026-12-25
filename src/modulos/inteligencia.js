@@ -18,40 +18,26 @@ import { estado, guardarEstado } from './estado.js';
 import { log } from './consola.js';
 import { enviarLogOwner } from './logs-whatsapp.js';
 
-const ERROR_TOKENS_AGOTADOS = 'NEXUS_TOKENS_AGOTADOS';
-
-function fechaAhora() {
-  return new Date().toISOString();
+const ERROR_TOKENS_AGOTADOS='NEXUS_TOKENS_AGOTADOS';
+function fechaAhora(){return new Date().toISOString();}
+export function clasificarFallo(error) {
+  const status=Number(error?.response?.status);
+  if(status===401||status===403)return 'autenticación o permisos';
+  if(status===402)return 'créditos o facturación';
+  if(status===429||error?.code==='FREE_LIMIT')return 'cuota o límite temporal';
+  if(status===404||error?.code==='NO_FREE_MODEL')return 'modelo no disponible';
+  if(error?.code==='NO_KEY')return 'clave no configurada';
+  if(status>=500)return 'servicio remoto no disponible';
+  if(error?.code==='ECONNABORTED'||error?.code==='ETIMEDOUT')return 'tiempo de espera agotado';
+  return 'error de conexión o respuesta';
 }
-
-function mensajeError(error) {
-  return error?.response?.data?.error?.message ||
-    error?.response?.data?.message ||
-    error?.response?.data?.error ||
-    error?.message ||
-    String(error);
+export function esErrorDeTokensOCuota(error){
+  const result=clasificarFallo(error);
+  return result==='créditos o facturación'||result==='cuota o límite temporal';
 }
-
-// Detecta errores típicos de cuota, créditos, tokens o rate limit.
-// No todas las APIs usan el mismo texto, por eso se revisa status + mensaje.
-export function esErrorDeTokensOCuota(error) {
-  const status = error?.response?.status;
-  const texto = JSON.stringify(error?.response?.data || {}).toLowerCase() + ' ' + String(error?.message || '').toLowerCase();
-
-  return [402, 403, 429].includes(status) ||
-    texto.includes('quota') ||
-    texto.includes('rate limit') ||
-    texto.includes('rate_limit') ||
-    texto.includes('insufficient') ||
-    texto.includes('credit') ||
-    texto.includes('credits') ||
-    texto.includes('token') ||
-    texto.includes('billing') ||
-    texto.includes('exceeded') ||
-    texto.includes('resource exhausted') ||
-    texto.includes('too many requests');
+async function guardarDiagnostico(){
+  try{await guardarEstado();}catch{log.warn('No se pudo guardar el diagnóstico local; no afecta la respuesta.');}
 }
-
 function limpiarRespuestaIA(texto = '') {
   // Algunos modelos razonadores pueden devolver <think>...</think>.
   // Esto jamás debe salir por WhatsApp.
@@ -95,7 +81,7 @@ function respuestaVisionNoDisponible(tipo = 'contenido visual') {
 
 async function guardarUltimaApi(nombre) {
   estado.estadisticas.ultimaApi = nombre;
-  await guardarEstado();
+  await guardarDiagnostico();
 }
 
 async function marcarProveedor(nombre, disponible, error = null) {
@@ -104,13 +90,13 @@ async function marcarProveedor(nombre, disponible, error = null) {
   }
 
   estado.proveedores[nombre].disponible = disponible;
-  estado.proveedores[nombre].sinTokens = !disponible;
-  estado.proveedores[nombre].ultimoError = error ? mensajeError(error).slice(0, 300) : null;
+  estado.proveedores[nombre].sinTokens = !disponible && esErrorDeTokensOCuota(error);
+  estado.proveedores[nombre].ultimoError = error ? clasificarFallo(error) : null;
   estado.proveedores[nombre].revisadoEn = fechaAhora();
 
-  const estadoTexto = disponible ? 'disponible' : 'sin tokens/cuota';
+  const estadoTexto = disponible ? 'disponible' : clasificarFallo(error);
   log.info(`Proveedor ${nombre}: ${estadoTexto}`);
-  await guardarEstado();
+  await guardarDiagnostico();
 }
 
 function proveedoresCriticos() {
@@ -121,42 +107,12 @@ function todasLasApisSinTokens() {
   return proveedoresCriticos().every((nombre) => estado.proveedores?.[nombre]?.sinTokens === true);
 }
 
-async function apagarPorTokensSiHaceFalta() {
-  if (!CONFIG.ahorroTokens.desactivarSiTodasLasApisSinTokens) return;
-  if (!todasLasApisSinTokens()) return;
-
-  const yaEstabaApagadaAutomaticamente = estado.apagadaAutomaticamentePorTokens === true;
-
-  estado.iaActiva = false;
-  estado.apagadaAutomaticamentePorTokens = true;
-
-  if (!yaEstabaApagadaAutomaticamente) {
-    estado.estadisticas.apagadosPorTokens = (estado.estadisticas.apagadosPorTokens || 0) + 1;
-  }
-
-  await guardarEstado();
-
-  const mensaje = 'Groq, OpenRouter y Pollinations están sin tokens/cuota/créditos. Nexus se desactivó automáticamente.';
-  const error = new Error(mensaje);
-  error.code = ERROR_TOKENS_AGOTADOS;
-  log.error(mensaje);
-
-  if (!yaEstabaApagadaAutomaticamente && CONFIG.logsWhatsapp.avisarSinTokens) {
-    await enviarLogOwner('🚫 Groq, OpenRouter y Pollinations están sin tokens/cuota/créditos. Nexus AI se desactivó automáticamente.');
-  }
-
-  throw error;
-}
-
-async function manejarFalloProveedor(nombre, error) {
-  if (esErrorDeTokensOCuota(error)) {
-    await marcarProveedor(nombre, false, error);
-    await apagarPorTokensSiHaceFalta();
-  } else {
-    log.warn(`${nombre} falló por error normal: ${mensajeError(error)}`);
+async function manejarFalloProveedor(nombre,error){
+  await marcarProveedor(nombre,false,error);
+  if(todasLasApisSinTokens()){
+    log.warn('Los proveedores de texto informan falta de cuota. El modo global continúa bajo control del propietario.');
   }
 }
-
 async function usarProveedor(nombre, funcion) {
   try {
     const respuesta = await funcion();
@@ -244,7 +200,7 @@ export async function revisarTokensYReactivar() {
       if (esErrorDeTokensOCuota(error)) {
         await marcarProveedor(nombre, false, error);
       } else {
-        log.warn(`No pude comprobar ${nombre}: ${mensajeError(error)}`);
+        log.warn(`No pude comprobar ${nombre}: ${clasificarFallo(error)}`);
       }
     }
   }
@@ -271,7 +227,7 @@ export function iniciarMonitorDeTokens() {
   log.info(`Monitor de tokens activo. Revisión cada ${Math.round(CONFIG.ahorroTokens.revisionAutomaticaMs / 60000)} minutos.`);
 
   setInterval(() => {
-    revisarTokensYReactivar().catch((error) => log.error('Error en monitor de tokens:', mensajeError(error)));
+    revisarTokensYReactivar().catch((error) => log.error('Error en monitor de tokens:', clasificarFallo(error)));
   }, CONFIG.ahorroTokens.revisionAutomaticaMs);
 }
 

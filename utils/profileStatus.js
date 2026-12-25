@@ -47,4 +47,16 @@ function updateAssistantProfileStatus(sock, enabled, logger = console, force = f
   return current;
 }
 
-module.exports = { updateAssistantProfileStatus, LABELS };
+async function readAssistantProfileStatus(sock) {
+  const jid=String(sock?.user?.id||'').replace(/:\d+@/,'@');
+  if(!/^[0-9]+@(?:s\.whatsapp\.net|lid)$/.test(jid)||typeof sock?.fetchStatus!=='function')return {available:false};
+  try{
+    const result=await sock.fetchStatus(jid);
+    const entry=Array.isArray(result)?result.find(x=>x?.id===jid)||result[0]:result;
+    const status=typeof entry?.status==='string'?entry.status:entry?.status?.status;
+    if(typeof status==='string')return {available:true,status};
+    if(status===null)return {available:true,status:''};
+    return {available:false};
+  }catch{return {available:false};}
+}
+module.exports = { updateAssistantProfileStatus, readAssistantProfileStatus, LABELS };

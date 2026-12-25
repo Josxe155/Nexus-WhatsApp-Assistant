@@ -9,6 +9,21 @@ let intelligencePromise, filesPromise;
 const intelligence = () => intelligencePromise ||= load('inteligencia.js');
 const files = () => filesPromise ||= load('archivos.js');
 const locks = new Map();
+let activeJobs=0;
+const workQueue=[];
+async function withAssistantSlot(fn){
+  if(activeJobs>=2){
+    if(workQueue.length>=16)return 'Nexus está ocupado. Intenta de nuevo en un momento.';
+    await new Promise(resolve=>workQueue.push(resolve));
+  }else activeJobs++;
+  try{return await fn();}
+  finally{
+    // Transferir el permiso al siguiente trabajo sin abrir otro hueco.
+    const next=workQueue.shift();
+    if(next)next();
+    else activeJobs--;
+  }
+}
 const pendingHistory = new Map();
 const recentHistory = new Map();
 function boundedSet(map, key, value) {
@@ -48,7 +63,7 @@ function serialized(key, fn) {
 async function respond(chatId, senderId, message, sock, fallbackText = '', batchMessages, {manualInvocation=false,loadIntelligence=intelligence,loadFiles=files}={}) {
   if (String(chatId || '').endsWith('@g.us')) return null;
   const key = `${chatId}:${senderId}`;
-  return serialized(key, async () => {
+  return serialized(key, () => withAssistantSlot(async () => {
     const token=await memoryToken(chatId);
     const stillActive=async()=>token!==null && token===await memoryToken(chatId);
     if(await isChatMuted(chatId))return null;
@@ -143,7 +158,7 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
       }
     }
     return answer;
-  });
+  }));
 }
 async function askText(chatId, senderId, prompt) {
   return respond(chatId, senderId, { key: { remoteJid: chatId }, message: { conversation: prompt } }, null, prompt);

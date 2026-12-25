@@ -23,13 +23,21 @@ function excedeLimiteVision(buffer) {
 }
 
 function desenvolverMensaje(message = {}) {
-  return (
-    message?.ephemeralMessage?.message ||
-    message?.viewOnceMessage?.message ||
-    message?.viewOnceMessageV2?.message ||
-    message?.documentWithCaptionMessage?.message ||
-    message
-  );
+  let m=message;
+  for(let i=0;i<6;i++){
+    const next=m?.ephemeralMessage?.message || m?.documentWithCaptionMessage?.message;
+    if(!next)break;
+    m=next;
+  }
+  return m||{};
+}
+function contieneVisualizacionUnica(message={}){
+  let m=message;
+  for(let i=0;i<8&&m;i++){
+    if(m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension||m.imageMessage?.viewOnce||m.videoMessage?.viewOnce||m.audioMessage?.viewOnce)return true;
+    m=m.ephemeralMessage?.message||m.documentWithCaptionMessage?.message;
+  }
+  return false;
 }
 
 function contextInfoDeMensaje(message = {}) {
@@ -46,7 +54,7 @@ function contextInfoDeMensaje(message = {}) {
 
 function obtenerMensajeCitado(message = {}) {
   const ctx = contextInfoDeMensaje(message);
-  if (!ctx?.quotedMessage || ctx.quotedMessage.viewOnceMessage || ctx.quotedMessage.viewOnceMessageV2 || ctx.quotedMessage.viewOnceMessageV2Extension) return null;
+  if (!ctx?.quotedMessage || contieneVisualizacionUnica(ctx.quotedMessage)) return null;
   return {
     contextInfo: ctx,
     message: desenvolverMensaje(ctx.quotedMessage)
@@ -91,6 +99,20 @@ export function tipoDeMensaje(message) {
   return 'otro';
 }
 
+export async function leerStreamAcotado(stream,maxBytes){
+  const chunks=[];
+  let total=0;
+  try{
+    for await(const chunk of stream){
+      const bytes=Buffer.from(chunk);
+      total+=bytes.length;
+      if(total>maxBytes)throw new Error('Multimedia superior al límite permitido.');
+      chunks.push(bytes);
+    }
+    if(!total)throw new Error('Multimedia vacío.');
+    return Buffer.concat(chunks,total);
+  }finally{stream?.destroy?.();}
+}
 export async function descargarArchivo(sock, msg) {
   if (!sock) throw new Error('La conexión Baileys es necesaria para descargar multimedia.');
   const m = desenvolverMensaje(msg?.message);
@@ -98,17 +120,17 @@ export async function descargarArchivo(sock, msg) {
   const declared = Number(media?.fileLength || 0);
   const maxBytes = m?.documentMessage ? 16 * 1024 * 1024 : 12 * 1024 * 1024;
   if (declared > maxBytes) throw new Error(`Archivo demasiado grande: máximo ${Math.floor(maxBytes / 1048576)} MB.`);
-  const buffer = await downloadMediaMessage(
+  if(contieneVisualizacionUnica(msg?.message))throw new Error('No se descargan medios de visualización única.');
+  const stream = await downloadMediaMessage(
     msg,
-    'buffer',
+    'stream',
     {},
     {
       logger: sock.logger,
       reuploadRequest: sock.updateMediaMessage
     }
   );
-  if (!Buffer.isBuffer(buffer) || buffer.length > maxBytes) throw new Error('Multimedia inválido o superior al límite permitido.');
-  return buffer;
+  return leerStreamAcotado(stream,maxBytes);
 }
 
 function textoPideAnalisisVisual(texto = '') {
@@ -197,6 +219,26 @@ async function prepararVisual(sock, msgDescarga, message, tipo, texto = '', cita
   return null;
 }
 
+export function docxDentroDeLimite(buffer,maxBytes=32*1024*1024){
+  // Revisar el total descomprimido declarado antes de entregar el ZIP a Mammoth.
+  if(!Buffer.isBuffer(buffer)||buffer.length<22)return false;
+  const eocd=buffer.lastIndexOf(Buffer.from([0x50,0x4b,0x05,0x06]));
+  if(eocd<0||eocd+22>buffer.length)return false;
+  const count=buffer.readUInt16LE(eocd+10);
+  const size=buffer.readUInt32LE(eocd+12);
+  let pos=buffer.readUInt32LE(eocd+16),total=0;
+  if(count===0||count>2000||pos+size>eocd)return false;
+  const end=pos+size;
+  for(let i=0;i<count;i++){
+    if(pos+46>end||buffer.readUInt32LE(pos)!==0x02014b50)return false;
+    const size=buffer.readUInt32LE(pos+24);
+    total+=size;
+    if(total>maxBytes)return false;
+    pos+=46+buffer.readUInt16LE(pos+28)+buffer.readUInt16LE(pos+30)+buffer.readUInt16LE(pos+32);
+    if(pos>end)return false;
+  }
+  return pos===end;
+}
 async function prepararDocumento(sock, msg, message, texto = '') {
   const buffer = await descargarArchivo(sock, msg);
   const doc = message.documentMessage;
@@ -207,9 +249,10 @@ async function prepararDocumento(sock, msg, message, texto = '') {
   let contenido = '';
   const isPdf = mime.includes('pdf') || nombre.toLowerCase().endsWith('.pdf');
   if (isPdf) {
-    try { const data = await pdf(buffer); contenido = data.text || ''; } catch (_) { /* Gemini puede leer PDF escaneado. */ }
+    try { const data = await pdf(buffer,{max:30}); contenido = data.text || ''; } catch (_) { /* Gemini puede leer PDF escaneado. */ }
     return {tipo:'documento',texto: `Analiza este PDF: ${nombre}. ${texto || 'Describe su contenido.'}`,buffer,mimeType:'application/pdf',extractedText:recortar(contenido)};
   } else if (mime.includes('wordprocessingml') || nombre.toLowerCase().endsWith('.docx')) {
+    if(!docxDentroDeLimite(buffer))return {tipo:'no_soportado',texto:'Este DOCX supera los límites de extracción; envíalo como PDF o texto.'};
     const data = await mammoth.extractRawText({ buffer });
     contenido = data.value || '';
   } else if (/\.(txt|md|csv|json|js|html|css|py)$/i.test(nombre) || mime.startsWith('text/')) {
@@ -226,7 +269,7 @@ async function prepararDocumento(sock, msg, message, texto = '') {
 
 export async function prepararContenidoUsuario(sock, msg) {
   const original = msg?.message || {};
-  const special = original.viewOnceMessage || original.viewOnceMessageV2 || original.viewOnceMessageV2Extension;
+  const special = contieneVisualizacionUnica(original);
   const message = desenvolverMensaje(original);
   if (special || message?.imageMessage?.viewOnce || message?.videoMessage?.viewOnce || message?.audioMessage?.viewOnce) {
     return {tipo:'no_soportado',texto:'Los medios de visualización única no se analizan. Si quieres que lo revise, envíalo como archivo normal.'};
@@ -266,7 +309,7 @@ export async function prepararContenidoUsuario(sock, msg) {
     } catch (error) {
       return {
         tipo,
-        texto: `El usuario envió un audio de voz, pero no pude transcribirlo correctamente. Error técnico: ${String(error.message || error).slice(0, 120)}. Responde breve y pide que lo repita o lo escriba si es necesario.`
+        texto: `El usuario envió un audio de voz, pero no pude transcribirlo correctamente. Responde breve y pide que lo repita o lo escriba si es necesario.`
       };
     }
   }

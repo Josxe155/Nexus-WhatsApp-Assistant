@@ -64,7 +64,9 @@ async function isChatMuted(chatId) {
   const key = safeKey(chatId);
   const cached = mutedChatsCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const version=chatMemoryVersions.get(key)||0;
   const snap = await rtdb.ref(`nexus/mutedChats/${key}`).get();
+  if(version!==(chatMemoryVersions.get(key)||0)&&mutedChatsCache.has(key))return mutedChatsCache.get(key).value;
   const value = snap.exists() && snap.val() === true;
   mutedChatsCache.set(key, { value, expiresAt: Date.now() + STATE_CACHE_MS });
   return value;
@@ -85,7 +87,9 @@ async function getChatbotMode({awaitWrites=true}={}) {
   requireReady();
   if(awaitWrites)await stateWriteQueue.catch(() => {});
   if (chatbotModeCache && chatbotModeCache.expiresAt > Date.now()) return chatbotModeCache.value;
+  const version=globalMemoryVersion;
   const snap = await rtdb.ref('nexus/chatbot/enabled/global').get();
+  if(version!==globalMemoryVersion&&chatbotModeCache)return chatbotModeCache.value;
   const raw = snap.exists() ? snap.val() : false;
   const value = raw === 'voice' ? 'voice' : raw === true || raw === 'text' ? 'text' : 'off';
   chatbotModeCache = { value, expiresAt: Date.now() + STATE_CACHE_MS };
@@ -93,14 +97,19 @@ async function getChatbotMode({awaitWrites=true}={}) {
 }
 async function setChatbotMode(mode) {
   requireReady();
-  if (!['text', 'voice', 'off'].includes(mode)) throw new Error('Modo no válido.');
+  if (!['text', 'voice', 'off', 'voice-off'].includes(mode)) throw new Error('Modo no válido.');
   // Serializar las órdenes para que la última recibida reemplace a las anteriores.
-  await serializeState(async () => {
+  return serializeState(async () => {
+    if(mode==='voice-off'){
+      if(await getChatbotMode({awaitWrites:false})==='off')return 'off';
+      mode='text';
+    }
     const ref = rtdb.ref('nexus/chatbot/enabled/global');
     if (mode === 'off') await ref.remove();
     else await ref.set(mode === 'text' ? true : 'voice');
     chatbotModeCache = { value: mode, expiresAt: Date.now() + STATE_CACHE_MS };
     globalMemoryVersion++;
+    return mode;
   });
 
 }

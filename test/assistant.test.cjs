@@ -18,7 +18,7 @@ function loadAssistant(state, ai = {}, profile = {}) {
     if (id === '../services/image-generation') return { imageRequest:()=>null, sendGeneratedImage:async()=>{} };
     if (id === '../services/voice') return { sendVoiceReply: ai.sendVoiceReply || (async () => false) };
     if (id === '../services/nwa-chatbot') return { hasMedia: m => !!m.message?.imageMessage, respond: async (chat, sender, msg, _sock, prompt, batch) => ai.askText ? ai.askText(chat, sender, prompt, msg, batch) : 'respuesta IA' };
-    if (id === '../utils/profileStatus') return { updateAssistantProfileStatus: async (_sock, enabled) => { profile.calls?.push(enabled); return true; } };
+    if (id === '../utils/profileStatus') return { LABELS:{on:'activado',off:'desactivado'}, readAssistantProfileStatus:async()=>{profile.reads=(profile.reads||0)+1;return {available:true,status:'activado'};}, updateAssistantProfileStatus: async (_sock, enabled) => { profile.calls?.push(enabled); return true; } };
     return localRequire(id);
   }, module, path.dirname(file));
   return module.exports;
@@ -156,4 +156,14 @@ test('@Nexus responde en texto con el modo apagado sin activarlo y respeta mute'
  const plugin=loadAssistant({isChatbotEnabled:async()=>false,isChatMuted:async()=>muted,setChatbotEnabled:async()=>changes++},{askText:async()=>{calls++;return 'respuesta puntual'}});
  const dm=ctx('@Nexus hola');await dm.run(plugin);assert.equal(dm.replies[0],'respuesta puntual');assert.equal(changes,0);
  muted=true;await ctx('@Nexus hola').run(plugin);assert.equal(calls,1);
+});
+
+test('#bio está limitado al propietario y no modifica la biografía',async()=>{
+ const profile={calls:[]};
+ const plugin=loadAssistant({isChatbotEnabled:async()=>true},{},profile);
+ const denied=ctx('#bio','100@s.whatsapp.net',false);await denied.run(plugin);
+ assert.match(denied.replies[0],/propietario/);assert.equal(profile.reads,undefined);
+ const allowed=ctx('#bio');await allowed.run(plugin);
+ assert.match(allowed.replies[0],/confirmó que coincide/);assert.equal(profile.reads,1);
+ assert.deepEqual(profile.calls,[]);
 });

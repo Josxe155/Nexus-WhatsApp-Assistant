@@ -14,6 +14,7 @@ async function sendGeneratedImage(sock,message,prompt,reply,{manualInvocation=fa
   if(!/@(s\.whatsapp\.net|lid)$/.test(String(jid||''))||(!manualInvocation&&!await isChatbotEnabled())||await isChatMuted(jid))return;
   if(!prompt)return reply('🖼️ Dime qué imagen quieres que cree.');
   if(pending.has(jid))return reply('⏳ Ya estoy preparando una imagen en este chat.');
+  if(pending.size>=2)return reply('Estoy preparando otras imágenes. Intenta en un momento.');
   pending.add(jid);
   try{
     try { await sock.sendPresenceUpdate?.('composing',jid); } catch (_) {}
