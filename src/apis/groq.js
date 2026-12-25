@@ -7,6 +7,7 @@
 import axios from 'axios';
 import FormData from 'form-data';
 import { CONFIG } from '../configuracion.js';
+import { conPersonalidadNexus } from '../modulos/personalidad.js';
 
 const apiKey = () => {
   const key = CONFIG.apiKeys?.groq || '';
@@ -28,7 +29,7 @@ export async function preguntarGroqTexto(texto, opciones = {}) {
       model,
       ...(model.startsWith('openai/gpt-oss-') ? {reasoning_effort:'low'} : {}),
       messages: [
-        { role: 'system', content: CONFIG.promptIA },
+        { role: 'system', content: conPersonalidadNexus(CONFIG.promptIA) },
         { role: 'user', content: limitarEntrada(texto, opciones) }
       ],
       temperature: opciones.temperature ?? 0.6,

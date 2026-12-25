@@ -2,7 +2,7 @@
 // Adaptador de transporte: la inteligencia y el procesamiento multimedia son NWA 2.3.
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
-const { getHistory, saveHistory, memoryToken, isChatMuted, HISTORY_LIMIT = 32 } = require('./firebase');
+const { getHistory, saveHistory, memoryToken, isChatMuted, isManualInvocationPaused, HISTORY_LIMIT = 32 } = require('./firebase');
 const { unwrapMessage } = require('../utils/common');
 const { cleanOutput }=require('./own-message-audit');
 const load = (file) => import(pathToFileURL(path.resolve(__dirname, '../src/modulos/', file)).href);
@@ -71,14 +71,15 @@ function visualRequestMode(c,messagesText=''){
  const analysis=/\b(?:analiza|analizar|describe|describeme|descripcion|resume|resumen|explica|explicame|transcribe|que aparece|que se ve|que contiene|que dice|cuanto|cuantos|cuantas)\b/.test(normalized);
  return {conversational:!analysis,pregunta:raw||'El usuario compartió el medio sin pedir un análisis.'};
 }
-async function respond(chatId, senderId, message, sock, fallbackText = '', batchMessages, {manualInvocation=false,ownerVerified=false,speakerName=null,loadIntelligence=intelligence,loadFiles=files}={}) {
+async function respond(chatId, senderId, message, sock, fallbackText = '', batchMessages, {manualInvocation=false,mentionInvocation=false,ownerVerified=false,speakerName=null,loadIntelligence=intelligence,loadFiles=files}={}) {
   if (String(chatId || '').endsWith('@g.us')) return null;
   const key = `${chatId}:${senderId}`;
   return serialized(key, () => withAssistantSlot(async () => {
     const token=await memoryToken(chatId);
     const stillActive=async()=>token!==null && token===await memoryToken(chatId);
-    const permitted=async()=>!await isChatMuted(chatId)&&(manualInvocation?(token===null||await stillActive()):await stillActive());
-    if(await isChatMuted(chatId))return null;
+    const blocked=()=>mentionInvocation&&typeof isManualInvocationPaused==='function'?isManualInvocationPaused(chatId):isChatMuted(chatId);
+    const permitted=async()=>!await blocked()&&(manualInvocation?(token===null||await stillActive()):await stillActive());
+    if(await blocked())return null;
     if(!token&&!manualInvocation){pendingHistory.delete(key);recentHistory.delete(key);return null;}
     const [ia, archivos] = await Promise.all([loadIntelligence(),loadFiles()]);
     const messages = batchMessages?.length ? batchMessages : [message];
@@ -188,8 +189,8 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
     answers.push(...errors);
     answer = cleanOutput(answers.filter(Boolean).join('\n\n'));
     if (answer) {
-      if(await isChatMuted(chatId))return null;
-      if(!await stillActive()){pendingHistory.delete(key);recentHistory.delete(key);return manualInvocation&&token===null&&!await isChatMuted(chatId)?answer:null;}
+      if(await blocked())return null;
+      if(!await stillActive()){pendingHistory.delete(key);recentHistory.delete(key);return manualInvocation&&token===null&&!await blocked()?answer:null;}
       // Metadatos y descripción del análisis, no buffers, enlaces privados ni claves multimedia.
       const turn = [{ role: 'user', content: cleanOutput(texto).slice(0, 2500), ...(attachments.length?{attachments:attachments.slice(0,8)}:{}) }, { role: 'assistant', content: String(answer).slice(0, 2500) }];
       const next = [...history, ...turn].slice(-HISTORY_LIMIT);
@@ -199,7 +200,7 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
         if (!loadedHistory) throw new Error('Historial no cargado');
         const stored=await saveHistory(chatId, senderId, next, token);
         pendingHistory.delete(key);
-        if(stored===false){recentHistory.delete(key);return manualInvocation&&!await isChatMuted(chatId)?answer:null;}
+        if(stored===false){recentHistory.delete(key);return manualInvocation&&!await blocked()?answer:null;}
         console.info('[NWA] Memoria Firestore: '+next.length+' mensajes guardados.');
       } catch (_) {
         if(!await stillActive().catch(()=>false)){pendingHistory.delete(key);recentHistory.delete(key);return null;}

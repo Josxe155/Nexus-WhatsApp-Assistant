@@ -18,6 +18,7 @@ const { observeOwner } = require('./services/owner-messenger');
 const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats}=require('./services/owner-conversations');
 const {classifyCallPolicy,createCallPolicy}=require('./services/call-policy');
 const {createSpamProtection}=require('./services/spam-protection');
+const {isNexusMention}=require('./services/invocation');
 const { parseContactIntent,isContactConfirmation,handleContactApproval }=require('./services/contact-approval');
 const { parseAction,executeAction }=require('./services/chat-actions');
 const { parseWebSearch }=require('./services/web-search');
@@ -30,7 +31,7 @@ const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./ser
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, getCallRejectMode, setCallRejectMode, pauseSpamChats,
+  initializeFirebase, isChatMuted, isManualInvocationPaused, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, getCallRejectMode, setCallRejectMode, pauseSpamChats,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
@@ -431,7 +432,7 @@ async function handleMessage(message, session, live = false) {
     }
   }
   const requestedCallMode=classifyCallPolicy(body);
-  if(live&&fromMe&&!chatId.endsWith('@g.us')&&requestedCallMode&&/^@nexus(?:[,:\s]|$)/i.test(body)&&session===activeSession&&session.connected){
+  if(live&&fromMe&&!chatId.endsWith('@g.us')&&requestedCallMode&&isNexusMention(body)&&session===activeSession&&session.connected){
     if(!firstTime(message,session.handledIds))return;
     try{
       const dest=await adminGroup.destination(session.sock);
@@ -469,8 +470,9 @@ async function handleMessage(message, session, live = false) {
   const contactConfirm=isContactConfirmation({message,text:body,sock:session.sock,chatId});
   const contactRequest=fromMe&&selfChat&&!!parseContactIntent(body);
   const ownerManualAction=assistantOwner&&['recall','edit','reaction'].includes(selfAction?.type)&&(selfChat||isNexusQuote(message,session.sock,chatId));
-  let manualInvocation = !isGroup && (ownerManualAction||/^@nexus(?:\s|[,:]|$)/i.test(body)||contactConfirm||contactRequest||(selfChat&&assistantOwner&&identityAsk));
-  const ownerInvocation = fromMe && !isGroup && (contactConfirm||contactRequest||(selfChat&&identityAsk)||(selfChat && (!!parseAction(body)||!!parseWebSearch(body)||isReminderRequest(body))) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
+  let mentionInvocation=!isGroup&&isNexusMention(body);
+  let manualInvocation = !isGroup && (ownerManualAction||mentionInvocation||contactConfirm||contactRequest||(selfChat&&assistantOwner&&identityAsk));
+  const ownerInvocation = fromMe && !isGroup && (contactConfirm||contactRequest||(selfChat&&identityAsk)||(selfChat && (!!parseAction(body)||!!parseWebSearch(body)||isReminderRequest(body))) || mentionInvocation || isNexusQuote(message,session.sock,chatId));
   // Encolar antes de las consultas de red, para preservar la hora real de llegada.
   if (!plugin && !body.startsWith('#') && (!fromMe || ownerInvocation)) plugin=assistantPlugin;
   if (!plugin || !firstTime(message, session.handledIds,plugin===assistantPlugin?limitId(message.key,senderId):undefined)) return;
@@ -503,13 +505,21 @@ async function handleMessage(message, session, live = false) {
     if (!pending) return;
     let batch = await pending;
     manualInvocation=batch.some(item=>item.explicit);
-    if(session !== activeSession || await isChatMuted(chatId))return;
+    mentionInvocation=batch.some(item=>isNexusMention(item.body));
+    if(session !== activeSession)return;
+    const blocked=mentionInvocation&&typeof isManualInvocationPaused==='function'?await isManualInvocationPaused(chatId):await isChatMuted(chatId);
+    if(blocked)return;
     const globalEnabled=await isChatbotEnabled();
+    if(mentionInvocation&&await isChatMuted(chatId)){
+      // Solo la invocación literal atraviesa el silencio del dueño, nunca los mensajes normales.
+      batch=batch.filter(item=>isNexusMention(item.body));
+    }
     if(!globalEnabled){
       if(!manualInvocation)return;
       // Con el modo apagado solo manda a la IA las invocaciones explícitas.
       batch=batch.filter(item=>item.explicit);
     }
+    if(!batch.length)return;
     assistantMessages = batch.map(item=>item.message);
     message = batch.at(-1).message;
     liveAction=batch.every(item=>item.live);
@@ -523,7 +533,7 @@ async function handleMessage(message, session, live = false) {
     try { await session.sock.sendPresenceUpdate?.('composing', chatId); } catch {}
     await new Promise(resolve => setTimeout(resolve, 3000));
     try { await session.sock.sendPresenceUpdate?.('paused', chatId); } catch {}
-    return session === activeSession && (manualInvocation || await isChatbotEnabled()) && !await isChatMuted(chatId);
+    return session === activeSession && (manualInvocation || await isChatbotEnabled()) && !(mentionInvocation&&typeof isManualInvocationPaused==='function'?await isManualInvocationPaused(chatId):await isChatMuted(chatId));
   };
   const reply = async (txt, {skipTyping=false} = {}) => {
     try {
@@ -569,7 +579,7 @@ async function handleMessage(message, session, live = false) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids)}));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids)}));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {

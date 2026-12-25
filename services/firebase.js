@@ -97,6 +97,10 @@ async function isChatMuted(chatId){
   const muted=await isOwnerMuted(chatId);
   return muted||await isPrivacyOptOut(chatId)||await isSpamPaused(chatId);
 }
+async function isManualInvocationPaused(chatId){
+  requireReady();
+  return await isPrivacyOptOut(chatId)||await isSpamPaused(chatId);
+}
 async function isSpamPaused(chatId){
   if(isExemptContact(chatId))return false;
   const key=safeKey(chatId),now=Date.now();
@@ -299,7 +303,7 @@ async function getOwnerActivity() {
 
 module.exports = {
   getCallRejectMode, setCallRejectMode, recordOwnerActivity, getOwnerActivity, recordOwnerConversation, getOwnerConversationStats, getOwnerLabel, setOwnerLabel, recordBotReply, hasBotReplyProof, memoryAllowed, memoryToken,
-  initializeFirebase, isChatMuted, isSpamPaused, pauseSpamChats, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
+  initializeFirebase, isChatMuted, isManualInvocationPaused, isSpamPaused, pauseSpamChats, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
 };

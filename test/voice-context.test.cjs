@@ -313,3 +313,12 @@ test('Firebase estadísticas del owner respeta silencio, privacidad y modo apaga
  assert.equal(await api.recordOwnerConversation(event(5)),true);
  assert.equal(Object.values(await api.getOwnerConversationStats())[0].count,2);
 });
+
+test('@Nexus con mute no lee ni guarda historial y la pausa de privacidad lo bloquea',async()=>{
+ let pause=false,inferences=0;
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>null,isChatMuted:async()=>true,isManualInvocationPaused:async()=>pause,getHistory:async()=>{throw Error('no leer historial')},saveHistory:async()=>{throw Error('no guardar historial')}}});
+ const jid='123@s.whatsapp.net',msg={key:{remoteJid:jid},message:{conversation:'@Nexus hola'}};
+ const options={manualInvocation:true,mentionInvocation:true,loadIntelligence:async()=>({responderTextoConIA:async()=>{inferences++;return 'hola'}}),loadFiles:async()=>({prepararContenidoUsuario:async()=>({tipo:'texto',texto:'@Nexus hola'})})};
+ assert.equal(await engine.respond(jid,jid,msg,null,'hola',null,options),'hola');
+ pause=true;assert.equal(await engine.respond(jid,jid,msg,null,'hola',null,options),null);assert.equal(inferences,1);
+});

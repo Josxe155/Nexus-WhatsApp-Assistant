@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, callPolicyFixture=null } = {}) {
+async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -103,6 +103,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './services/owner-messenger': { observeOwner: async () => {} },
     './services/owner-conversations': require('../services/owner-conversations'),
     './services/spam-protection': require('../services/spam-protection'),
+    './services/invocation': require('../services/invocation'),
     './services/call-policy': callPolicyFixture?{...require('../services/call-policy'),createCallPolicy:()=>callPolicyFixture}:require('../services/call-policy'),
     './services/owner-labels': {parseLabel:()=>null},
     './services/contact-names': {createContactNames:()=>({observe:noop,lookup:()=>null})},
@@ -119,6 +120,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './services/firebase': {
       initializeFirebase: async () => {},
       isChatMuted: async () => muted,
+      isManualInvocationPaused:async()=>manualPaused,
       isChatbotEnabled: async () => chatbotEnabled,
       recordOwnerConversation:async event=>statsEvents.push(event),
       getOwnerConversationStats:async()=>{statsReads++;return statsRows;},
@@ -595,4 +597,15 @@ test('solo órdenes desde la cuenta real o registro exclusivo cambian el modo de
  assert.equal(bot.sent.at(-1).jid,group);
  await bot.deliver('notify',msg('stop',group,true,'#juego off'));
  assert.deepEqual(commands,['reject','allow']);
+});
+
+test('@Nexus es independiente de mute y off, sin procesar mensajes normales del lote', async()=>{
+ const received=[];
+ const bot=await startBot(noop,{muted:true,manualPaused:false,chatbotEnabled:false,assistantHandler:(m,s,r,g,body,owner,batch,typing,opts)=>received.push({body,batch,opts})});
+ const m=(id,body,fromMe=false)=>({key:{id,remoteJid:firstChat,fromMe},message:{conversation:body},messageTimestamp:Math.floor(Date.now()/1000)});
+ await bot.deliver('notify',m('normal','mensaje sin invocacion'),m('explicit','@nExUs hola'));
+ assert.equal(received.length,1);assert.equal(received[0].body,'@nExUs hola');assert.equal(received[0].batch.length,1);assert.equal(received[0].opts.mentionInvocation,true);
+ await bot.deliver('notify',m('owner','@Nexus! hola',true));assert.equal(received.length,2);
+ const protectedBot=await startBot(noop,{muted:true,manualPaused:true,chatbotEnabled:false});
+ await protectedBot.deliver('notify',m('private-pause','@nexus hola'));assert.equal(protectedBot.aiHandled.length,0);
 });

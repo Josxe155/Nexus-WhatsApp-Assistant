@@ -60,7 +60,7 @@ Utiliza únicamente `index.js` como punto de entrada. Los módulos antiguos de `
 
 | Comando | Función |
 | --- | --- |
-| `@Nexus <mensaje>` | Consulta manual de texto en privado, incluso con el modo automático apagado |
+| `@Nexus <mensaje>` | Consulta manual de texto en privado, incluso con el modo automático apagado o con silencio impuesto por el propietario |
 | Reply a Nexus | Continuar una respuesta citada, incluso desde el propio teléfono |
 | `#resumir` / `#explicar` | Resumir o explicar el texto que sigue |
 | `#traducir` / `#corregir` | Traducir o corregir el texto que sigue |
@@ -76,7 +76,7 @@ Utiliza únicamente `index.js` como punto de entrada. Los módulos antiguos de `
 | `#voz` / `#tts` | Consultar estado y ayuda de voz |
 | `#voz on` / `#voz off` | Solo notas de voz / solo texto (global, solo propietario) |
 
-El último comando global sustituye al anterior. El estado persiste en Firebase; `#off` apaga las respuestas automáticas y los comandos de IA dependientes del modo, sin apagar stickers. `@Nexus` permite una consulta puntual de texto sin cambiar el modo; con el modo apagado no guarda ni recupera memoria en Firestore. Respeta el silencio por chat. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; no se duplica la respuesta como texto. Si falla la síntesis, se registra el error y puede aparecer un aviso breve, no la respuesta textual. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
+El último comando global sustituye al anterior. El estado persiste en Firebase; `#off` apaga las respuestas automáticas y los comandos de IA dependientes del modo, sin apagar stickers. `@Nexus` permite una consulta puntual de texto sin cambiar el modo; con el modo apagado no guarda ni recupera memoria en Firestore. La invocación literal también atraviesa el silencio impuesto por el dueño sin guardar ni recuperar memoria; sigue respetando privacidad y pausa antispam. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; no se duplica la respuesta como texto. Si falla la síntesis, se registra el error y puede aparecer un aviso breve, no la respuesta textual. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
 
 ## 🧠 Arquitectura e integración
 
@@ -142,6 +142,8 @@ El perfil se configura únicamente en el servidor mediante
 Crea un grupo del que seas el **único participante** y envía `#registro` desde tu teléfono vinculado. Nexus comprueba la lista de integrantes directamente con WhatsApp, vincula el identificador en Firebase y verifica de nuevo antes de cada aviso. Si entra otra persona, se pausa el envío; no se envía al chat privado anterior como respaldo. No se publica ni se necesita el enlace de invitación. El grupo recibe heartbeat cada cinco horas, recados destinados al propietario, avisos de mensajes propios corregidos y recordatorios personales; los recordatorios de terceros permanecen en sus chats respectivos. No hay conversación de IA ni almacenamiento de historial en grupos. En ese grupo puedes administrar modos, consultar diagnóstico/perfil, pedir recordatorios y encuestas, reaccionar a citas, consultar ubicaciones estáticas propias citadas, editar o retirar mensajes identificados del bot, y confirmar tarjetas solicitadas por ti. No vigila ubicaciones ni envía la tuya a otras personas.
 
 **Auditoría del chatbot:** el respaldo temporal de conversaciones queda asociado a la versión de permisos; al cambiar modo o silencio no se recupera una escritura temporal de la versión anterior. Se limpian claves reconocibles y etiquetas internas antes de guardar respuestas o sintetizar voz. Los recados, imágenes y cambios de modo recuperados del historial no se ejecutan como acciones nuevas.
+
+**Invocación manual y personalidad:** `@Nexus` (también `@nexus`) permite una consulta puntual incluso con `#off` o `#mute`, sin modificar el modo ni guardar el contexto cuando está apagado o silenciado; respeta la privacidad del interlocutor y la protección antispam. Nexus interpreta jerga, abreviaciones, groserías y emociones según su contexto con una respuesta natural, tolerante y sin represalias ni cambios de permisos.
 
 **Rechazo automático de llamadas / modo de juego:** en el registro exclusivo, escribe `#llamadas rechazar`, `#juego on`, «Nexus, voy a jugar» o «Nexus, quiero que todas las llamadas sean rechazadas». Desde tu propia cuenta también puedes escribir `@Nexus voy a jugar`; la confirmación llega al registro. `#juego off` o «@Nexus, ya terminé de jugar» restaura las llamadas normales; `#llamadas` consulta el estado. El servidor rechaza llamadas entrantes privadas identificadas únicamente cuando está activo, omite llamadas de grupo y LIDs no resueltos. La lista privada `config/call-policy.local.json` (ignorada por Git) contiene excepciones de números internacionales configuradas por el propietario, que también impiden el silencio impuesto por el bot a esos contactos; su propia privacidad no se desactiva.
 

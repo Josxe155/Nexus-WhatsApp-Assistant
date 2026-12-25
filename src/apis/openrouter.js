@@ -5,6 +5,7 @@
 
 import axios from 'axios';
 import { CONFIG } from '../configuracion.js';
+import { conPersonalidadNexus } from '../modulos/personalidad.js';
 
 const apiKey = () => {
   const key = CONFIG.apiKeys?.openrouter || '';
@@ -26,7 +27,7 @@ async function intentarOpenRouter(modelo, texto, opciones = {}) {
     {
       model: modelo,
       messages: [
-        { role: 'system', content: CONFIG.promptIA },
+        { role: 'system', content: conPersonalidadNexus(CONFIG.promptIA) },
         { role: 'user', content: limitarEntrada(texto, opciones) }
       ],
       temperature: opciones.temperature ?? 0.75,

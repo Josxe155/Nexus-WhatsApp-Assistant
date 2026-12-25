@@ -199,3 +199,12 @@ test('help y ayuda muestran utilidades de IA sin comandos de stickers y respetan
   assert.doesNotMatch(owner.replies[0],/#s\+a|#toimg|#paquete|#s-name/);
  }
 });
+
+test('invocación literal atraviesa mute, pero no privacidad o pausa antispam',async()=>{
+ let protectedPause=false;let changes=0;const prompts=[];
+ const plugin=loadAssistant({isChatbotEnabled:async()=>false,isChatMuted:async()=>true,isManualInvocationPaused:async()=>protectedPause,setChatbotEnabled:async()=>changes++},{askText:async(_c,_s,p)=>{prompts.push(p);return 'respuesta puntual'}});
+ const dm=ctx('@nExUs, hola');await dm.run(plugin);assert.equal(dm.replies[0],'respuesta puntual');assert.deepEqual(prompts,['hola']);assert.equal(changes,0);
+ const called=ctx('@Nexus');await called.run(plugin);assert.match(called.replies[0],/Aquí estoy/);
+ const normal=ctx('hola');await normal.run(plugin);assert.equal(normal.replies.length,0);
+ protectedPause=true;const denied=ctx('@nexus hola');await denied.run(plugin);assert.equal(denied.replies.length,0);
+});
