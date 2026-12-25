@@ -11,7 +11,7 @@ const { parseContactIntent,handleContactApproval }=require('../services/contact-
 const { parseAction,executeAction,maybeReact }=require('../services/chat-actions');
 const { parseWebSearch,buscarWeb }=require('../services/web-search');
 const { snapshot:healthSnapshot }=require('../services/health');
-const { handleOwnerRequest } = require('../services/owner-messenger');
+const { handleOwnerRequest,recognizeOwnerRequest } = require('../services/owner-messenger');
 const { updateAssistantProfileStatus, readAssistantProfileStatus, LABELS } = require('../utils/profileStatus');
 
 const command = '#chat';
@@ -50,7 +50,7 @@ function help() {
   ].join('\n');
 }
 
-async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false,selfChat=false,liveAction=true,reminderService,canRecall=()=>false,registerSent=()=>{},notifyOwner=async()=>false,resolveOwnerDestination=null}={}) {
+async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false,selfChat=false,liveAction=true,reminderService,canRecall=()=>false,registerSent=()=>{},notifyOwner=async()=>false,resolveOwnerDestination=null,lookupSavedName=()=>null}={}) {
   if (isGroup || !privateChat(message)) return;
   const chatId = message.key.remoteJid;
   manualInvocation=manualInvocation||/^@nexus(?:[,:]|\s|$)/i.test(body);
@@ -159,8 +159,9 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     const generate = !media ? imageRequest(prompt) : null;
     if (generate&&!liveAction)return;
     if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply,{manualInvocation,onSent:registerSent});
-    const ownerAnswer = cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId),onSent:registerSent,resolveOwnerDestination,allowRelay:liveAction}) : null;
-    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation});
+    const identity=recognizeOwnerRequest?.(cmd==='#quien'?body:prompt,message,sock);
+    const ownerAnswer = identity ?? (cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId),onSent:registerSent,resolveOwnerDestination,allowRelay:liveAction,lookupSavedName}) : null);
+    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation,ownerVerified:!!message.key.fromMe&&!!sock?.user?.id});
     if (answer) {
       if(manualInvocation){if(!await isChatMuted(chatId))return reply(answer);return;}
       const mode = await getChatbotMode();

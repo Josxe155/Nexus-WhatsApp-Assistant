@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { cleanName }=require('./contact-names');
 const { getOwnerActivity, recordOwnerActivity, getOwnerLabel } = require('./firebase');
 const PROFILE = path.join(__dirname, '../config/owner-profile.local.json');
 const pending = new Map();
@@ -55,7 +56,7 @@ function classify(text,profile,waiting) {
   if(waiting&&/^(?:si|claro|vale|ok|de acuerdo)[.! ]*$/.test(t))return {kind:'ask'};
   return null;
 }
-async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},resolveOwnerDestination=null,allowRelay=true,now=Date.now()}) {
+async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},resolveOwnerDestination=null,allowRelay=true,lookupSavedName=()=>null,now=Date.now()}) {
   const profile=loadProfile();
   if(!profile||!privateJid(chatId))return null;
   const self=selfJid(sock);
@@ -93,7 +94,13 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
   try {
     const sender=String(senderId||chatId).replace(/:\d+@/,'@');
     let who=privateJid(sender)?sender:'contacto privado';
-    try{const label=await getOwnerLabel?.(sender);if(label)who=label+' ('+sender+')';}catch{}
+    try{
+     const label=await getOwnerLabel?.(sender);
+     const saved=cleanName(lookupSavedName(sender,message?.key?.remoteJidAlt,message?.key?.participantAlt,message?.key?.senderPn));
+     const profileName=cleanName(message?.pushName);
+     if(label||saved)who=(label||saved)+' ('+sender+')';
+     else if(profileName)who=profileName+' [nombre de perfil] ('+sender+')';
+    }catch{}
     const dest=resolveOwnerDestination?await resolveOwnerDestination(sock):self;
     if(!dest)throw new Error('Registro administrativo no verificado');
     const result=await sock.sendMessage(dest,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
@@ -106,4 +113,11 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
     return 'No pude entregar tu recado. Intenta más tarde.';
   }
 }
-module.exports={observeOwner,handleOwnerRequest,classify,formatActivity,selfJid,messageTimestamp};
+function recognizeOwnerRequest(text,message,sock){
+ if(!message?.key?.fromMe||!privateJid(sock?.user?.id))return null;
+ const t=normalize(text).replace(/^@nexus[:, ]*/,'').trim();
+ if(!/^(?:#quien|[¿¡]?\s*(?:quien soy(?: yo)?|sabes quien soy|me reconoces|soy el owner|soy tu (?:dueno|propietario)|como me llamo))[?!. ]*$/.test(t))return null;
+ const p=loadProfile();
+ return 'Sí, te reconozco como el propietario de la cuenta vinculada'+(p?' ('+p.name+')':'')+'. Tu identidad se verificó mediante WhatsApp, no por el texto del mensaje.';
+}
+module.exports={recognizeOwnerRequest,observeOwner,handleOwnerRequest,classify,formatActivity,selfJid,messageTimestamp};

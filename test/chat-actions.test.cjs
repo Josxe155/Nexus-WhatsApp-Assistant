@@ -82,3 +82,13 @@ test('encuestas administrativas requieren dueño, grupo autorizado y envío veri
  await executeAction({...f,action,chatId,owner:true,adminAuthorized:true,message:{key:{fromMe:true}},allow:()=>true,enabled:async()=>true,sendAction:c=>f.sock.sendMessage(chatId,c)});
  assert.equal(f.sent[0].jid,chatId);
 });
+
+test('variantes naturales de reacción producen el emoji nativo y aceptan este mensaje explícito',async()=>{
+ const f=fixture();
+ const action=parseAction('¿Puedes reaccionar a este mensaje con un corazón?');
+ assert.deepEqual(action,{type:'reaction',emoji:'❤️',current:true});
+ await executeAction({...f,action,chatId:peer,message:{key:{remoteJid:peer,id:'current',fromMe:false}},allow:()=>true});
+ assert.equal(f.sent[0].content.react.text,'❤️');
+ assert.equal(f.sent[0].content.react.key.id,'current');assert.equal(f.replies.length,0);
+ assert.equal(parseAction('quiero que reacciones a este mensaje').emoji,'👍');
+});

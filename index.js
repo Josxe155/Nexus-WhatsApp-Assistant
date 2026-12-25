@@ -22,6 +22,7 @@ const { createReminderService, isReminderRequest }=require('./services/reminders
 const { cleanOutput,notifyOwner:baseNotifyOwner,createOwnAudit }=require('./services/own-message-audit');
 const { createAdminGroup }=require('./services/admin-group');
 const { parseLabel }=require('./services/owner-labels');
+const { createContactNames }=require('./services/contact-names');
 const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./services/health');
 const { imageRequest } = require('./services/image-generation');
 const { checkProviders } = require('./services/provider-status');
@@ -158,6 +159,7 @@ function newCommandSession() {
     handledIds: new Set(),
     assistantBatches: new Map(),
     adminQueue: Promise.resolve(),
+    contactNames: createContactNames(),
     startedAt: Math.floor(Date.now() / 1000),
   };
 }
@@ -504,7 +506,7 @@ async function handleMessage(message, session, live = false) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping, {manualInvocation,selfChat,liveAction,reminderService,canRecall,registerSent:rememberAssistantReply,notifyOwner,resolveOwnerDestination}));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping, {manualInvocation,selfChat,liveAction,reminderService,canRecall,registerSent:rememberAssistantReply,notifyOwner,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids)}));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {
@@ -761,6 +763,8 @@ async function connectToWhatsApp() {
       }
     });
 
+    currentSock.ev.on('contacts.upsert', contacts=>{if(currentSock===activeSession.sock)session.contactNames.observe(contacts);});
+    currentSock.ev.on('contacts.update', contacts=>{if(currentSock===activeSession.sock)session.contactNames.observe(contacts);});
     currentSock.ev.on('messages.upsert', ({ messages = [], type }) => {
       if (currentSock !== activeSession.sock) return;
       if (DEBUG_RECEIVE) {
@@ -775,8 +779,9 @@ async function connectToWhatsApp() {
       if (type === 'append') return handleCommandBatch(messages, session, session.startedAt - STARTUP_GRACE_S);
     });
 
-    currentSock.ev.on('messaging-history.set', ({ messages, syncType }) => {
+    currentSock.ev.on('messaging-history.set', ({ messages, contacts, syncType }) => {
       if (currentSock !== activeSession.sock) return;
+      session.contactNames.observe(contacts);
       const { INITIAL_BOOTSTRAP, RECENT } = proto.HistorySync.HistorySyncType;
       if (syncType !== INITIAL_BOOTSTRAP && syncType !== RECENT) return;
       // Baileys puede entregar un mensaje nuevo solo en el historial si coincide con un upsert en el búfer.

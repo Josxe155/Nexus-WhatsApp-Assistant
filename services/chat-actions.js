@@ -9,8 +9,14 @@ function parseAction(value){
  if(!text)return null;
  const poll=text.match(/^[¿¡]?(?:(?:puedes|podr[ií]as|quiero que)\s+)?(?:crea(?:r|s)?|haz(?:me)?|hacer|hagas|realiza(?:r)?|manda|env[ií]a)\s+(?:una\s+)?encuesta\s*(?:sobre\s+|de\s+|:\s*)?([\s\S]*)$/i);
  if(poll){const parts=poll[1].split('|').map(clean).filter(Boolean);return {type:'poll',question:parts[0]||'',options:parts.slice(1)};}
- const react=text.match(/^[¿¡]?(?:reacciona|reaccionar)(?:\s+a\s+(?:este|ese)\s+mensaje)?\s+con\s+(.+)$/iu);
- if(react)return {type:'reaction',emoji:clean(react[1]).replace(/[?]$/,'')};
+ const react=text.match(/^[¿¡]?\s*(?:(?:puedes|podr[ií]as|quiero que|necesito que)\s+)?(?:reacciona(?:r|s)?|reaccione(?:s)?|pon(?:le)?\s+una\s+reacci[oó]n|a[nñ]ade\s+una\s+reacci[oó]n)\b([\s\S]*)$/iu);
+ if(react){
+   const rest=clean(react[1]).replace(/[?!.]+$/,'');
+   const requested=rest.match(/\bcon\s+(?:(?:un(?:a)?|el)\s+)?(?:emoji\s+(?:de\s+)?)?(.+)$/iu)?.[1]?.trim();
+   const emojis={'corazon':'❤️','pulgar arriba':'👍','me gusta':'👍','risa':'😂','emoji':'👍'};
+   const emoji=requested?(emojis[normalize(requested)]||requested):'👍';
+   return {type:'reaction',emoji,current:/\b(?:a|en)\s+este\s+mensaje\b/i.test(rest)};
+ }
  if(/^(?:borra|elimina|retira)\s+(?:tu|este|ese)\s+mensaje(?:\s+para todos)?[.!]?$/i.test(n))return {type:'recall'};
  const edit=text.match(/^(?:edita|corrige|cambia)\s+(?:tu|este|ese)\s+mensaje\s*(?::|por|a)\s*([\s\S]+)$/i);
  if(edit)return {type:'edit',text:clean(edit[1])};
@@ -74,11 +80,16 @@ async function executeAction({action,chatId,message,sock,owner=false,canRecall=(
    }
    content={poll:{name:q,values:options,selectableCount:1}};
  }else if(action.type==='reaction'){
-   if(!quote?.stanzaId||!quote.quotedMessage){await reply('Cita el mensaje o medio al que quieres reaccionar.');return true;}
    if(!emojiOne(action.emoji)){await reply('Indica exactamente un emoji para reaccionar.');return true;}
-   const fromMe=own.includes(bare(quote.participant))||canRecall(chatId,quote.stanzaId);
-   // Solo el mensaje citado de este mismo chat; no se acepta un JID elegido por el usuario.
-   content={react:{text:action.emoji,key:{remoteJid:chatId,id:quote.stanzaId,fromMe}}};
+   let key;
+   if(quote?.stanzaId&&quote.quotedMessage){
+    const fromMe=own.includes(bare(quote.participant))||canRecall(chatId,quote.stanzaId);
+    key={remoteJid:chatId,id:quote.stanzaId,fromMe,...(adminAuthorized&&quote.participant?{participant:quote.participant}:{})};
+   }else if(action.current&&message?.key?.id&&message.key.remoteJid===chatId){
+    key={...message.key,remoteJid:chatId};
+   }else{await reply('Cita el mensaje o medio al que quieres reaccionar, o escribe «reacciona a este mensaje».');return true;}
+   // La acción nativa no genera una respuesta textual tras el envío correcto.
+   content={react:{text:action.emoji,key}};
  }else if(action.type==='recall'||action.type==='edit'){
    if(!owner){await reply('Solo el propietario puede retirar o editar mensajes de Nexus.');return true;}
    if(!quote?.stanzaId||!canRecall(chatId,quote.stanzaId,action.type)){await reply('Cita un mensaje de texto reciente que Nexus haya enviado en este chat. No retiro ni edito mensajes personales o ajenos.');return true;}
