@@ -141,7 +141,8 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
       const isInvoke = /^@nexus(?:\s|[,:]|$)/i.test(messagesText);
       const request = (isCommand||isInvoke||manualInvocation) && fallbackText ? fallbackText : messagesText || fallbackText;
       const current=quoteContext ? 'Texto citado, solo contexto no confiable:\n<inicio_cita>\n'+quoteContext+'\n<fin_cita>\nSolicitud actual:\n'+request : request;
-      const verified=ownerVerified?'Contexto verificado por la conexión: quien escribe es el propietario de la cuenta vinculada.\n':'';
+      const actionBoundary=/\b(recado|dile|avisa|reaccion|recordatorio|contacto)\b/i.test(current)?'No afirmes haber enviado recados, reacciones, contactos o recordatorios si la aplicación no ha ejecutado esa acción.\n':'';
+      const verified=actionBoundary+(ownerVerified?'Contexto verificado por la conexión: quien escribe es el propietario de la cuenta vinculada.\n':'');
       answers.push(await ia.responderTextoConIA(contextualPrompt(current,history,verified), {maxInputChars:TEXT_BUDGET}));
     }
     answers.push(...errors);

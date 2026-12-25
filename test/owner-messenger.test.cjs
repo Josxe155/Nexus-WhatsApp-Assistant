@@ -25,7 +25,7 @@ test('actividad real formateada y recado explícito solo al chat propio',async()
 });
 test('no envía frases sin contexto ni mensajes de grupos, identidad y estado sin enviar recados',async()=>{
  const f=fixture();
- assert.equal(await f.req('dile que lave los platos'),null);
+ assert.match(await f.req('dile que lave los platos'),/Escribe/);
  assert.equal(await f.req('#recado prueba','test@g.us'),null);
  assert.match(await f.req('#quien'),/Persona Ejemplo/);
  await f.req('#actividad');
@@ -78,4 +78,18 @@ test('reconocer al owner depende de la sesión real, no de una afirmación de te
  const f=fixture(),sock={user:{id:'100@s.whatsapp.net'}};
  assert.match(f.recognizeOwnerRequest('¿Quién soy?',{key:{fromMe:false}},sock),/No te identifico/);
  assert.match(f.recognizeOwnerRequest('¿Quién soy?',{key:{fromMe:true}},sock),/propietario.*Persona Ejemplo/);
+});
+
+test('solicitud natural a propietario prepara un recado y la continuación llega al registro',async()=>{
+ const f=fixture(),route=async()=>'123@g.us';
+ assert.match(await f.req('Oye Nexus dile a Ejemplo algo','200@s.whatsapp.net',{resolveOwnerDestination:route}),/Escribe/);
+ assert.equal(f.sent.length,0);
+ assert.match(await f.req('Sí, dile que tiene que hacer algo importante','200@s.whatsapp.net',{resolveOwnerDestination:route}),/Le envié/);
+ assert.equal(f.sent[0].jid,'123@g.us');assert.match(f.sent[0].content.text,/tiene que hacer algo importante/);
+});
+test('un lote agrupa petición de recado y continuación, sin enviar a contactos distintos',async()=>{
+ const f=fixture(),route=async()=>'123@g.us';
+ assert.equal(await f.req('dile a Otra Persona que Ejemplo hace algo','200@s.whatsapp.net',{resolveOwnerDestination:route}),null);
+ assert.match(await f.req('Oye Nexus dile a Ejemplo algo\nSí dile que tiene que estudiar','200@s.whatsapp.net',{resolveOwnerDestination:route}),/Le envié/);
+ assert.equal(f.sent.length,1);assert.equal(f.sent[0].jid,'123@g.us');
 });

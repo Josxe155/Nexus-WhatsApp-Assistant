@@ -42,19 +42,42 @@ function hasAlias(text,profile) {
   const t=normalize(text);
   return profile.aliases.some(alias=>(' '+t.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+normalize(alias).replace(/[^\p{L}\p{N}]+/gu,' ')+' '));
 }
-function classify(text,profile,waiting) {
-  const raw=String(text||'').trim();
-  if(!raw)return null;
-  const t=normalize(raw);
-  const explicit=raw.match(/^\s*#recado(?:\s+([\s\S]*))?$/i);
-  if(explicit)return {kind:'relay', text:(explicit[1]||'').trim()};
-  const direct=raw.match(/(?:^|[\s,;])(?:d[ií]le(?:\s+a\s+[^,;]+?)?\s+que|(?:quiero\s+que\s+)?le\s+digas\s+que|(?:m[aá]ndale|env[ií]ale|p[aá]sale|av[ií]sale|recu[eé]rdale)\s+(?:que\s+)?|(?:dile|av[ií]sale|recu[eé]rdale)\s*:)\s*([\s\S]+)$/i);
-  if(direct&&(waiting||hasAlias(t,profile))) return {kind:'relay',text:direct[1].trim()};
-  if(/^#actividad(?:\s|$)/.test(t)||hasAlias(t,profile)&&/\b(visto|activo|activa|actividad|conectado|conectada|donde|cuando|esta|sabes|disponible|hablar|encontrar)\b/.test(t)) return {kind:'activity'};
-  if(/^#quien(?:\s|$)/.test(t)||(/\b(quien|nombre)\b/.test(t)&&(/\b(owner|propietario|dueno|creador)\b/.test(t)||hasAlias(t,profile)))) return {kind:'identity'};
-  if(waiting&&/^(?:no|no gracias|cancelar|olvidalo|nada)[.! ]*$/.test(t))return {kind:'cancel'};
-  if(waiting&&/^(?:si|claro|vale|ok|de acuerdo)[.! ]*$/.test(t))return {kind:'ask'};
-  return null;
+function sameAlias(value,profile){
+ const normalized=normalize(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ return profile.aliases.some(alias=>normalize(alias).replace(/[^\p{L}\p{N}]+/gu,' ').trim()===normalized);
+}
+function classifySingle(text,profile,waiting) {
+ const raw=String(text||'').trim().replace(/^(?:(?:oye|hola|@?nexus|oye nexus|por favor)[,.:!\s]+)+/i,'');
+ if(!raw)return null;
+ const t=normalize(raw);
+ const explicit=raw.match(/^#recado(?:\s+([\s\S]*))?$/i);
+ if(explicit)return {kind:'relay',text:(explicit[1]||'').trim()};
+ // Destino nombrado debe ser exactamente uno de los alias del propietario.
+ const named=raw.match(/(?:^|[\s,;])(?:d[ií]le|av[ií]sale|recu[eé]rdale|(?:quiero que )?le digas)\s+a\s+(.+?)\s+que\s+([\s\S]+)$/i);
+ if(named&&sameAlias(named[1],profile))return {kind:'relay',text:named[2].trim()};
+ const askNamed=t.match(/(?:^|\s)(?:dile|avisale|recuerdale|quiero (?:decirle|enviarle|dejarle)|(?:enviar|manda|deja)(?:r)? (?:un )?(?:recado|mensaje))\s+a\s+(.+?)(?:\s+(?:algo|un recado|un mensaje))?[?!. ]*$/);
+ if(askNamed&&sameAlias(askNamed[1],profile))return {kind:'ask'};
+ if(hasAlias(t,profile)&&/\b(?:recado|mensaje)\b/.test(t)&&/\b(?:dejar|enviar|mandar|decir)\b/.test(t))return {kind:'ask'};
+ const direct=raw.match(/(?:^|[\s,;])(?:d[ií]le\s+que|(?:quiero\s+que\s+)?le\s+digas\s+que|(?:m[aá]ndale|env[ií]ale|p[aá]sale|av[ií]sale|recu[eé]rdale)\s+(?:que\s+)?|(?:dile|av[ií]sale|recu[eé]rdale)\s*:)\s*([\s\S]+)$/i);
+ if(direct)return waiting?{kind:'relay',text:direct[1].trim()}:{kind:'ask'};
+ if(/^#actividad(?:\s|$)/.test(t)||hasAlias(t,profile)&&/\b(visto|activo|activa|actividad|conectado|conectada|donde|cuando|esta|sabes|disponible|hablar|encontrar)\b/.test(t))return {kind:'activity'};
+ if(/^#quien(?:\s|$)/.test(t)||(/\b(quien|nombre)\b/.test(t)&&(/\b(owner|propietario|dueno|creador)\b/.test(t)||hasAlias(t,profile))))return {kind:'identity'};
+ if(waiting&&/^(?:no|no gracias|cancelar|olvidalo|nada)[.! ]*$/.test(t))return {kind:'cancel'};
+ if(waiting&&/^(?:si|claro|vale|ok|de acuerdo)[.! ]*$/.test(t))return {kind:'ask'};
+ return null;
+}
+function classify(text,profile,waiting){
+ const lines=String(text||'').trim().split(/\n+/);
+ let decision=null,expecting=waiting;
+ for(const line of lines){
+  const result=classifySingle(line,profile,expecting);
+  if(!result)continue;
+  decision=result;
+  if(result.kind==='relay'&&result.text)return result;
+  if(result.kind==='ask'||result.kind==='activity')expecting=true;
+  if(result.kind==='cancel')expecting=false;
+ }
+ return decision;
 }
 async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},resolveOwnerDestination=null,allowRelay=true,lookupSavedName=()=>null,now=Date.now()}) {
   const profile=loadProfile();
