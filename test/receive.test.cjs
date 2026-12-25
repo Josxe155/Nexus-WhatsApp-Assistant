@@ -431,7 +431,7 @@ test('dos mensajes rápidos se agrupan y reciben una respuesta con presencia', a
   await bot.deliver('notify', first, second);
   assert.deepEqual(batches, [{body:'hola\nsiguiente mensaje',count:2}]);
   assert.deepEqual(bot.presence.map(item => item.state), ['composing', 'paused']);
-  assert.equal(bot.timers.filter(timer => timer.ms === 2000).length, 1);
+  assert.equal(bot.timers.filter(timer => timer.ms === 2000).length, 2);
   assert.equal(bot.timers.filter(timer => timer.ms === 3000).length, 1);
   assert.equal(bot.sent.filter(item => item.content?.text === '*Nexus* respuesta automática').length,1);
 });
@@ -460,4 +460,33 @@ test('propietario puede citar una respuesta Nexus o invocar @Nexus sin responder
  const group=message('self-group','test@g.us');group.key.fromMe=true;group.message={conversation:'@Nexus hola'};
  await bot.deliver('notify',group);
  assert.equal(bot.aiHandled.length,2);
+});
+
+test('@Nexus funciona en privado incluso con respuestas automáticas apagadas, sin activar grupos',async()=>{
+ const bot=await startBot(noop,{chatbotEnabled:false});
+ const normal=message('off-normal');normal.message={conversation:'hola'};
+ const manual=message('off-manual');manual.message={conversation:'@Nexus hola'};
+ const owner=message('off-owner');owner.key.fromMe=true;owner.message={conversation:'@Nexus hola'};
+ const group=message('off-group','test@g.us');group.message={conversation:'@Nexus hola'};
+ await bot.deliver('notify',normal,manual,owner,group);
+ assert.equal(bot.aiHandled.length,2);
+});
+
+test('ventana móvil absorbe mensajes cada 1.9 segundos y cancela temporizadores anteriores',async()=>{
+ let now=0, timers=[];const session={assistantBatches:new Map()};
+ const source=indexSource.slice(indexSource.indexOf('function collectAssistantBatch'),indexSource.indexOf('async function withConnectedSocket'));
+ const collect=vm.runInNewContext(source+'; collectAssistantBatch',{Date:{now:()=>now},setTimeout:(fn,ms)=>{const t={fn,at:now+ms};timers.push(t);return t;},clearTimeout:t=>{t.cancelled=true;}});
+ let resolved=false;const promise=collect(session,'chat',{},'uno');promise.then(()=>resolved=true);
+ now=1900;collect(session,'chat',{},'dos');
+ now=3800;collect(session,'chat',{},'tres');
+ for(const t of timers.filter(t=>t.at<=3800))t.fn();await idle();assert.equal(resolved,false);
+ now=5800;for(const t of timers.filter(t=>t.at<=5800&&!t.cancelled))t.fn();
+ const entries=await promise;assert.equal(entries.map(x=>x.body).join(','),'uno,dos,tres');
+ assert.equal(session.assistantBatches.size,0);
+});
+
+test('un eco propio con prefijo de Nexus no produce una nueva respuesta',async()=>{
+ const bot=await startBot(noop,{chatbotEnabled:true});
+ const echo=message('echo');echo.key.fromMe=true;echo.message={extendedTextMessage:{text:'*Nexus* respuesta',contextInfo:{stanzaId:'prev',participant:'999@s.whatsapp.net',quotedMessage:{conversation:'*Nexus* anterior'}}}};
+ await bot.deliver('notify',echo);assert.equal(bot.aiHandled.length,0);
 });

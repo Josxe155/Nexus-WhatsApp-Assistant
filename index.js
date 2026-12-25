@@ -155,16 +155,25 @@ function newCommandSession() {
 
 let activeSession = newCommandSession();
 
-// Ventana fija de dos segundos, una tanda por chat/remitente privado.
-function collectAssistantBatch(session, key, message, body) {
-  const existing = session.assistantBatches.get(key);
-  if (existing) { existing.push({message, body}); return null; }
-  const entries = [{message,body}];
-  session.assistantBatches.set(key, entries);
-  return new Promise(resolve => setTimeout(() => {
+// Ventana móvil: esperar dos segundos sin nuevos mensajes, máximo ocho por tanda.
+function collectAssistantBatch(session, key, message, body, explicit=false) {
+  let batch=session.assistantBatches.get(key);
+  const isFirst=!batch;
+  if(!batch){
+    batch={entries:[],started:Date.now(),generation:0,timer:null};
+    batch.promise=new Promise(resolve=>{batch.resolve=resolve;});
+    session.assistantBatches.set(key,batch);
+  }
+  batch.entries.push({message,body,explicit});
+  if(batch.timer)clearTimeout(batch.timer);
+  const generation=++batch.generation;
+  const delay=Math.max(0,Math.min(2000,8000-(Date.now()-batch.started)));
+  batch.timer=setTimeout(()=>{
+    if(batch.generation!==generation||session.assistantBatches.get(key)!==batch)return;
     session.assistantBatches.delete(key);
-    resolve(entries);
-  }, 2000));
+    batch.resolve(batch.entries);
+  },delay);
+  return isFirst?batch.promise:null;
 }
 
 async function withConnectedSocket(session, run) {
@@ -257,10 +266,13 @@ async function handleMessage(message, session, live = false) {
   const chatId = message.key.remoteJid;
   if (!chatId || chatId === 'status@broadcast' || chatId.endsWith('@newsletter')) return;
 
-  if (live && fromMe && chatId !== 'status@broadcast' && !chatId.endsWith('@g.us')) {
-    try { await observeOwner(message); } catch { logger.warn('No se pudo guardar la última actividad del propietario.'); }
-  }
   let body = getMessageContent(message);
+  // Una respuesta propia nunca reentra como consulta aunque Baileys entregue el eco antes del ACK.
+  if(fromMe && /^\*Nexus\*(?:\s|$)/.test(body))return;
+  if (live && fromMe && chatId !== 'status@broadcast' && !chatId.endsWith('@g.us')) {
+    // El registro de actividad nunca debe retrasar la llegada a la cola de IA.
+    void observeOwner(message).catch(()=>logger.warn('No se pudo guardar la última actividad del propietario.'));
+  }
   if (!body && !hasAssistantMedia(message)) return;
   const cmd = body ? body.split(/\s+/, 1)[0].toLowerCase() : '';
   const isGroup = chatId.endsWith('@g.us');
@@ -273,21 +285,18 @@ async function handleMessage(message, session, live = false) {
 
   // El modo automático es global; #mute/#unmute permiten excluir un chat concreto.
   const selfChat = [session.sock?.user?.id,session.sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@')).includes(chatId.replace(/:\d+@/, '@'));
+  let manualInvocation = !isGroup && /^@nexus(?:\s|[,:]|$)/i.test(body);
   const ownerInvocation = fromMe && !isGroup && ((selfChat && !!imageRequest(body)) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
-  if (!plugin && !body.startsWith('#') && (!fromMe || ownerInvocation)) {
-    try {
-      if (await isChatbotEnabled()) plugin = assistantPlugin;
-    } catch (error) {
-      logger.error(`No se pudo leer el estado global del chatbot: ${error.message}`);
-    }
-  }
-  if (!plugin || !firstTime(message, session.handledIds)) return;
+  // Encolar antes de las consultas de red, para preservar la hora real de llegada.
+  if (!plugin && !body.startsWith('#') && (!fromMe || ownerInvocation)) plugin=assistantPlugin;
+  if (!plugin || !firstTime(message, session.handledIds,plugin===assistantPlugin?limitId(message.key,senderId):undefined)) return;
 
+  const automaticAssistant = plugin === assistantPlugin && !body.startsWith('#') && (!fromMe || ownerInvocation);
   const commandLog = plugin===assistantPlugin || plugin.command==='#voz'
     ? `[NWA] Chat privado | ${body.startsWith('#')?cmd:fromMe?'invocación del propietario':'mensaje entrante'}`
     : describeCommand(message, body, isGroup, session.sock);
   // Los controles de silencio de la IA no desactivan stickers ni menú.
-  if (plugin === assistantPlugin || plugin.command === '#voz') {
+  if ((!automaticAssistant&&plugin===assistantPlugin) || plugin.command === '#voz') {
     try {
       const muted = await isChatMuted(chatId);
       if (muted && !(owner && ['#on', '#off', '#unmute', '#estado', '#voz', '#tts'].includes(cmd))) return;
@@ -302,13 +311,20 @@ async function handleMessage(message, session, live = false) {
   if (!owner && (plugin.ownerOnly || !chatAllowed)) return logger.info(commandLog);
 
   // No se descarta el primer mensaje. Se agrupan los mensajes privados normales.
-  const automaticAssistant = plugin === assistantPlugin && !body.startsWith('#') && (!fromMe || ownerInvocation);
   let assistantMessages;
   if (automaticAssistant) {
-    const pending = collectAssistantBatch(session, `${chatId}:${fromMe?'self:'+senderId:senderId}`, message, body);
+    const canonical = limitId(message.key,senderId);
+    const pending = collectAssistantBatch(session, `${canonical}:${fromMe?'self':'peer'}`, message, body, manualInvocation);
     if (!pending) return;
-    const batch = await pending;
-    if (session !== activeSession || !await isChatbotEnabled() || await isChatMuted(chatId)) return;
+    let batch = await pending;
+    manualInvocation=batch.some(item=>item.explicit);
+    if(session !== activeSession || await isChatMuted(chatId))return;
+    const globalEnabled=await isChatbotEnabled();
+    if(!globalEnabled){
+      if(!manualInvocation)return;
+      // Con el modo apagado solo manda a la IA las invocaciones explícitas.
+      batch=batch.filter(item=>item.explicit);
+    }
     assistantMessages = batch.map(item=>item.message);
     message = batch.at(-1).message;
     body = batch.map(item=>item.body).filter(Boolean).join('\n');
@@ -321,7 +337,7 @@ async function handleMessage(message, session, live = false) {
     try { await session.sock.sendPresenceUpdate?.('composing', chatId); } catch {}
     await new Promise(resolve => setTimeout(resolve, 3000));
     try { await session.sock.sendPresenceUpdate?.('paused', chatId); } catch {}
-    return session === activeSession && await isChatbotEnabled() && !await isChatMuted(chatId);
+    return session === activeSession && (manualInvocation || await isChatbotEnabled()) && !await isChatMuted(chatId);
   };
   const reply = async (txt, {skipTyping=false} = {}) => {
     try {
@@ -366,7 +382,7 @@ async function handleMessage(message, session, live = false) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping, {manualInvocation}));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {
@@ -382,10 +398,10 @@ function isRecent(message, oldestPendingTimestamp) {
 
 const MAX_HANDLED_IDS = 1000;
 
-function firstTime(message, handledIds) {
+function firstTime(message, handledIds,canonicalChat) {
   const { remoteJid, fromMe, id } = message.key;
   if (!id) return true;
-  const prefix = `${remoteJid},${fromMe ? 1 : 0},`;
+  const prefix = `${canonicalChat||remoteJid},${fromMe ? 1 : 0},`;
   const parent = dualUploadParentId(message);
   const keys = parent ? [prefix + parent, prefix + id] : [prefix + id];
   const seen = keys.some(key => handledIds.has(key));

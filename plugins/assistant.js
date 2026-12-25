@@ -38,9 +38,10 @@ function help() {
   ].join('\n');
 }
 
-async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping) {
+async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false}={}) {
   if (isGroup || !privateChat(message)) return;
   const chatId = message.key.remoteJid;
+  manualInvocation=manualInvocation||/^@nexus(?:[,:]|\s|$)/i.test(body);
   const senderId = message.key.fromMe && sock?.user?.id ? String(sock.user.id).replace(/:\d+@/,'@') : senderIdOf(message);
   const [rawCommand, ...rest] = body.trim().split(/\s+/);
   const cmd = rawCommand.toLowerCase();
@@ -56,7 +57,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     await updateAssistantProfileStatus(sock, enabled, console, true);
     return reply(enabled
       ? '✅ *Chatbot global de Nexus activado: solo texto.* Responderé únicamente en chats privados no silenciados, sin audio.'
-      : '⏸️ *Chatbot global de Nexus desactivado.* Sin respuestas de IA automáticas ni manuales. Los stickers y el menú siguen disponibles.');
+      : '⏸️ *Chatbot global de Nexus desactivado.* Sin respuestas automáticas. Puedes invocar una consulta puntual con @Nexus. Los stickers y el menú siguen disponibles.');
   }
 
   if (cmd === '#mute' || cmd === '#unmute') {
@@ -87,20 +88,21 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   if (cmd === '#chat' && lowerArg === 'reset') return reply('El motor NWA gestiona su contexto; este comando ya no está disponible.');
 
   const tools = {'#resumir':'Resume este texto con sus ideas principales:', '#explicar':'Explica el siguiente tema de forma clara:', '#traducir':'Traduce según el idioma solicitado, o al español si no se especifica:', '#corregir':'Corrige ortografía y redacción sin cambiar el sentido:'};
-  let prompt = cmd === '#chat' || cmd === '#ai' ? arg : body.trim().replace(/^@nexus(?:[,:]|\s|$)\s*/i,'').trim();
+  let prompt = cmd === '#chat' || cmd === '#ai' ? arg : body.trim().split('\n').map(line=>line.replace(/^@nexus(?:[,:]|\s|$)\s*/i,'')).join('\n').trim();
   if (tools[cmd]) {
     if (!await isChatbotEnabled()) return;
     if (!arg) return reply('Escribe el contenido después de '+cmd+'.');
     prompt = tools[cmd]+'\n'+arg;
   }
-  if (!prompt && !media) return;
+  if (!prompt && !media) return manualInvocation?reply('Escribe @Nexus seguido de tu pregunta.'):undefined;
   try {
-    if (!await isChatbotEnabled()) return;
+    if (await isChatMuted(chatId) || (!manualInvocation&&!await isChatbotEnabled())) return;
     const generate = !media ? imageRequest(prompt) : null;
-    if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply);
-    const ownerAnswer = cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>await isChatbotEnabled()&&!await isChatMuted(chatId)}) : null;
-    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages);
+    if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply,{manualInvocation});
+    const ownerAnswer = cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId)}) : null;
+    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation});
     if (answer) {
+      if(manualInvocation){if(!await isChatMuted(chatId))return reply(answer);return;}
       const mode = await getChatbotMode();
       if (mode === 'voice') {
         try {
@@ -118,7 +120,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     }
   } catch (error) {
     console.error('[AI]', error.message);
-    if (await isChatbotEnabled()) await reply('No pude obtener una respuesta de los proveedores configurados. Revisa la configuración de NWA.');
+    if ((manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId)) await reply('No pude obtener una respuesta de los proveedores configurados. Revisa la configuración de NWA.');
   }
 }
 

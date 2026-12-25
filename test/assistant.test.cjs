@@ -13,7 +13,7 @@ function loadAssistant(state, ai = {}, profile = {}) {
   const module = { exports: {} };
   const compile = vm.compileFunction(fs.readFileSync(file, 'utf8'), ['require', 'module', '__dirname'], { filename: file });
   compile((id) => {
-    if (id === '../services/firebase') return {...state,getChatbotMode:state.getChatbotMode || (async()=>await state.isChatbotEnabled()?'text':'off')};
+    if (id === '../services/firebase') return {isChatMuted:async()=>false,...state,getChatbotMode:state.getChatbotMode || (async()=>await state.isChatbotEnabled()?'text':'off')};
     if (id === '../services/owner-messenger') return { handleOwnerRequest:async()=>null };
     if (id === '../services/image-generation') return { imageRequest:()=>null, sendGeneratedImage:async()=>{} };
     if (id === '../services/voice') return { sendVoiceReply: ai.sendVoiceReply || (async () => false) };
@@ -149,4 +149,11 @@ test('comandos de escritura aplican la instrucción y respetan apagado',async()=
  enabled=false;
  await ctx('#corregir un texto').run(plugin);
  assert.equal(received.length,2);
+});
+
+test('@Nexus responde en texto con el modo apagado sin activarlo y respeta mute',async()=>{
+ let muted=false;let changes=0;let calls=0;
+ const plugin=loadAssistant({isChatbotEnabled:async()=>false,isChatMuted:async()=>muted,setChatbotEnabled:async()=>changes++},{askText:async()=>{calls++;return 'respuesta puntual'}});
+ const dm=ctx('@Nexus hola');await dm.run(plugin);assert.equal(dm.replies[0],'respuesta puntual');assert.equal(changes,0);
+ muted=true;await ctx('@Nexus hola').run(plugin);assert.equal(calls,1);
 });

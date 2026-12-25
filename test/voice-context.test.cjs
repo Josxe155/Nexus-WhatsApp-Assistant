@@ -128,3 +128,19 @@ test('consulta de medios devuelve metadatos propios, sin copia original ni lectu
  assert.equal(await engine.describeStoredMedia('100@s.whatsapp.net','100@s.whatsapp.net'),null);
  assert.equal(reads,1);
 });
+
+test('un lote genera una sola respuesta y la siguiente consulta recupera el contexto real',async()=>{
+ let history=[], calls=[], active=true;
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>active?'t':null,isChatMuted:async()=>false,getHistory:async()=>history,saveHistory:async(_c,_s,h)=>{history=h;return true}}});
+ const opts={loadIntelligence:async()=>({responderTextoConIA:async p=>{calls.push(p);return 'respuesta '+calls.length}}),loadFiles:async()=>({prepararContenidoUsuario:async(_s,m)=>({tipo:'texto',texto:m.message.conversation})})};
+ const jid='100@s.whatsapp.net',msg=t=>({key:{remoteJid:jid},message:{conversation:t}});
+ assert.equal(await engine.respond(jid,jid,msg('dos'),null,'uno\ndos',[msg('uno'),msg('dos')],opts),'respuesta 1');
+ assert.equal(calls.length,1);
+ assert.match(calls[0],/uno\ndos/);
+ await engine.respond(jid,jid,msg('tres'),null,'tres',[],opts);
+ assert.match(calls[1],/respuesta 1/);assert.match(calls[1],/tres/);
+ assert.equal(history.length,4);
+ active=false;
+ await engine.respond(jid,jid,msg('@Nexus puntual'),null,'puntual',[],{...opts,manualInvocation:true});
+ assert.equal(calls[2],'puntual');assert.equal(history.length,4);
+});

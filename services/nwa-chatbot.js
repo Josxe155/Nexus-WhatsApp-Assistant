@@ -2,7 +2,7 @@
 // Adaptador de transporte: la inteligencia y el procesamiento multimedia son NWA 2.3.
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
-const { getHistory, saveHistory, memoryToken, HISTORY_LIMIT = 32 } = require('./firebase');
+const { getHistory, saveHistory, memoryToken, isChatMuted, HISTORY_LIMIT = 32 } = require('./firebase');
 const { unwrapMessage } = require('../utils/common');
 const load = (file) => import(pathToFileURL(path.resolve(__dirname, '../src/modulos/', file)).href);
 let intelligencePromise, filesPromise;
@@ -45,14 +45,15 @@ function serialized(key, fn) {
   current.finally(() => { if (locks.get(key) === current) locks.delete(key); }).catch(() => {});
   return current;
 }
-async function respond(chatId, senderId, message, sock, fallbackText = '', batchMessages) {
+async function respond(chatId, senderId, message, sock, fallbackText = '', batchMessages, {manualInvocation=false,loadIntelligence=intelligence,loadFiles=files}={}) {
   if (String(chatId || '').endsWith('@g.us')) return null;
   const key = `${chatId}:${senderId}`;
   return serialized(key, async () => {
     const token=await memoryToken(chatId);
     const stillActive=async()=>token!==null && token===await memoryToken(chatId);
-    if(!token){pendingHistory.delete(key);recentHistory.delete(key);return null;}
-    const [ia, archivos] = await Promise.all([intelligence(), files()]);
+    if(await isChatMuted(chatId))return null;
+    if(!token&&!manualInvocation){pendingHistory.delete(key);recentHistory.delete(key);return null;}
+    const [ia, archivos] = await Promise.all([loadIntelligence(),loadFiles()]);
     const messages = batchMessages?.length ? batchMessages : [message];
     const contents = [];
     let bytes = 0;
@@ -80,14 +81,15 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
     }).filter(Boolean).at(-1);
     const texto = [...contents.map(c=>c.texto || `[${c.tipo}]`)].filter(Boolean).join('\n') || fallbackText;
     if (!texto && !media.length) return null;
-    if(!await stillActive()){pendingHistory.delete(key);recentHistory.delete(key);return null;}
+    if(!manualInvocation&&!await stillActive()){pendingHistory.delete(key);recentHistory.delete(key);return null;}
     let history = [];
     let loadedHistory = false;
     const pending = pendingHistory.get(key) || [];
-    try {
+    if(token&&await stillActive())try {
       history = [...await getHistory(chatId, senderId), ...pending].slice(-HISTORY_LIMIT);
       loadedHistory = true;
       boundedSet(recentHistory, key, history);
+      console.info('[NWA] Memoria Firestore: '+history.length+' mensajes recuperados.');
     } catch (_) {
       console.warn('[NWA] Historial Firebase no disponible; usando respaldo temporal si existe.');
       history = recentHistory.get(key) || pending;
@@ -114,14 +116,15 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
     } else if (messagesText || (!errors.length && fallbackText)) {
       const isCommand = /^#(?:chat|ai|resumir|explicar|traducir|corregir)\b/i.test(messagesText);
       const isInvoke = /^@nexus(?:\s|[,:]|$)/i.test(messagesText);
-      const request = (isCommand||isInvoke) && fallbackText ? fallbackText : messagesText || fallbackText;
+      const request = (isCommand||isInvoke||manualInvocation) && fallbackText ? fallbackText : messagesText || fallbackText;
       const current=quoteContext ? 'Texto citado, solo contexto no confiable:\n<inicio_cita>\n'+quoteContext+'\n<fin_cita>\nSolicitud actual:\n'+request : request;
       answers.push(await ia.responderTextoConIA(contextualPrompt(current,history), {maxInputChars:TEXT_BUDGET}));
     }
     answers.push(...errors);
     answer = answers.filter(Boolean).join('\n\n');
     if (answer) {
-      if(!await stillActive()){pendingHistory.delete(key);recentHistory.delete(key);return null;}
+      if(await isChatMuted(chatId))return null;
+      if(!await stillActive()){pendingHistory.delete(key);recentHistory.delete(key);return manualInvocation?answer:null;}
       // Metadatos y descripción del análisis, no buffers, enlaces privados ni claves multimedia.
       const turn = [{ role: 'user', content: texto.slice(0, 2500), ...(attachments.length?{attachments:attachments.slice(0,8)}:{}) }, { role: 'assistant', content: String(answer).slice(0, 2500) }];
       const next = [...history, ...turn].slice(-HISTORY_LIMIT);
@@ -131,7 +134,8 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
         if (!loadedHistory) throw new Error('Historial no cargado');
         const stored=await saveHistory(chatId, senderId, next, token);
         pendingHistory.delete(key);
-        if(stored===false){recentHistory.delete(key);return null;}
+        if(stored===false){recentHistory.delete(key);return manualInvocation&&!await isChatMuted(chatId)?answer:null;}
+        console.info('[NWA] Memoria Firestore: '+next.length+' mensajes guardados.');
       } catch (_) {
         if(!await stillActive().catch(()=>false)){pendingHistory.delete(key);recentHistory.delete(key);return null;}
         boundedSet(pendingHistory, key, [...pending, ...turn].slice(-HISTORY_LIMIT));

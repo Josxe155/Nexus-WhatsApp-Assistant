@@ -60,7 +60,7 @@ Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión d
 
 | Comando | Función |
 | --- | --- |
-| `@Nexus <mensaje>` | Invocación escrita en privado, incluso desde el número vinculado |
+| `@Nexus <mensaje>` | Consulta manual de texto en privado, incluso con el modo automático apagado |
 | Reply a Nexus | Continuar una respuesta citada, incluso desde el propio teléfono |
 | `#resumir` / `#explicar` | Resumir o explicar el texto que sigue |
 | `#traducir` / `#corregir` | Traducir o corregir el texto que sigue |
@@ -76,7 +76,7 @@ Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión d
 | `#voz` / `#tts` | Consultar estado y ayuda de voz |
 | `#voz on` / `#voz off` | Solo notas de voz / solo texto (global, solo propietario) |
 
-El último comando global sustituye al anterior. El estado persiste en Firebase; `#off` deshabilita también consultas manuales de IA, sin apagar stickers. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; no se duplica la respuesta como texto. Si falla la síntesis, se registra el error y puede aparecer un aviso breve, no la respuesta textual. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
+El último comando global sustituye al anterior. El estado persiste en Firebase; `#off` apaga las respuestas automáticas y los comandos de IA dependientes del modo, sin apagar stickers. `@Nexus` permite una consulta puntual de texto sin cambiar el modo; con el modo apagado no guarda ni recupera memoria en Firestore. Respeta el silencio por chat. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; no se duplica la respuesta como texto. Si falla la síntesis, se registra el error y puede aparecer un aviso breve, no la respuesta textual. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
 
 ## 🧠 Arquitectura e integración
 
@@ -96,7 +96,7 @@ El último comando global sustituye al anterior. El estado persiste en Firebase;
 
 ## 🧪 Pruebas y operación
 
-Los mensajes automáticos privados de un mismo chat/remitente se agrupan durante 2 segundos; una sola respuesta con 3 segundos de indicador de escritura. Los comandos explícitos y stickers no entran en el lote. El arranque comprueba catálogos y autenticación por GET sin inferencia ni texto de usuarios, y registra solo estado. La consola distingue el modo de IA, los silencios y los lotes privados sin imprimir el texto de las conversaciones. Ejecuta `npm test` para comprobar modos, grupos, memoria, voz, adjuntos y agrupación sin enviar mensajes reales. Después de desplegar, verifica que la consola indique Firebase inicializado y Bot Conectado, y prueba texto y voz en privado. El arranque de KataBump utiliza `node index.js`; no necesita scripts de Windows ni shell. Las pruebas automatizadas no garantizan disponibilidad externa de los proveedores.
+Los mensajes automáticos privados de un mismo chat/remitente se agrupan hasta que pasan 2 segundos sin mensajes nuevos (máximo 8 segundos por lote); una sola respuesta con 3 segundos de indicador de escritura. Los comandos con hashtag y stickers no entran en el lote. @Nexus sí agrupa ráfagas privadas. El arranque comprueba catálogos y autenticación por GET sin inferencia ni texto de usuarios, y registra solo estado. La consola distingue el modo de IA, los silencios y los lotes privados sin imprimir el texto de las conversaciones. Ejecuta `npm test` para comprobar modos, grupos, memoria, voz, adjuntos y agrupación sin enviar mensajes reales. Después de desplegar, verifica que la consola indique Firebase inicializado y Bot Conectado, y prueba texto y voz en privado. El arranque de KataBump utiliza `node index.js`; no necesita scripts de Windows ni shell. Las pruebas automatizadas no garantizan disponibilidad externa de los proveedores.
 
 ## 📚 Enlaces
 
