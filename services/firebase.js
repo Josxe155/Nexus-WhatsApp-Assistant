@@ -196,6 +196,20 @@ async function recordOwnerActivity(timestamp) {
   await rtdb.ref('nexus/ownerActivity/lastMessageAt').transaction(current =>
     Math.max(Number(current) || 0, timestamp));
 }
+async function getOwnerLabel(jid){
+  requireReady();
+  const key=String(jid||'').replace(/:\d+@/,'@');
+  if(!/^\d+@(?:lid|s\.whatsapp\.net)$/.test(key))return null;
+  const snap=await rtdb.ref('nexus/admin/labels/'+safeKey(key)).get();
+  const label=snap.val()?.label;
+  return typeof label==='string'&&/^[\p{L}\p{M}\p{N} .,'’()_-]{1,80}$/u.test(label)?label:null;
+}
+async function setOwnerLabel(jid,label){
+  requireReady();
+  const key=String(jid||'').replace(/:\d+@/,'@');
+  if(!/^\d+@(?:lid|s\.whatsapp\.net)$/.test(key)||typeof label!=='string'||!/^[\p{L}\p{M}\p{N} .,'’()_-]{1,80}$/u.test(label))throw Error('Etiqueta no válida');
+  await rtdb.ref('nexus/admin/labels/'+safeKey(key)).set({label,updatedAt:Date.now()});
+}
 async function getOwnerActivity() {
   requireReady();
   const snap = await rtdb.ref('nexus/ownerActivity/lastMessageAt').get();
@@ -203,7 +217,7 @@ async function getOwnerActivity() {
 }
 
 module.exports = {
-  recordOwnerActivity, getOwnerActivity, memoryAllowed, memoryToken,
+  recordOwnerActivity, getOwnerActivity, getOwnerLabel, setOwnerLabel, memoryAllowed, memoryToken,
   initializeFirebase, isChatMuted, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,

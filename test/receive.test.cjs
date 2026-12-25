@@ -97,6 +97,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './utils/soundSticker': { rememberSoundSticker: noop },
     './utils/tempCleaner': { startTempCleaner: noop },
     './services/owner-messenger': { observeOwner: async () => {} },
+    './services/owner-labels': {parseLabel:()=>null},
     './services/admin-group': {createAdminGroup:()=>({attach:noop,isSelf:()=>false,authorized:async()=>false,destination:async()=>null,configured:async()=>null,register:async()=>false})},
     './services/image-generation': {imageRequest:text=>/^genera una imagen/i.test(text)?{}:null},
     './services/chat-actions': {parseAction:()=>null},

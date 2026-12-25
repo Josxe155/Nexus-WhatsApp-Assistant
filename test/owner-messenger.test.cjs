@@ -5,11 +5,11 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const profile={name:'Persona Ejemplo',display:'Ejemplo',aliases:['Ejemplo','Persona'],timeZone:'America/Guayaquil'};
-function fixture(){
+function fixture(label=null){
  const recorded=[],sent=[];
  const module={exports:{}};
  const run=vm.compileFunction(fs.readFileSync(path.join(__dirname,'../services/owner-messenger.js'),'utf8'),['require','module','__dirname']);
- run(id=>id==='node:fs'?{readFileSync:()=>JSON.stringify(profile)}:id==='./firebase'?{getOwnerActivity:async()=>Date.UTC(2027,0,1,20),recordOwnerActivity:async x=>recorded.push(x)}:require(id),module,__dirname);
+ run(id=>id==='node:fs'?{readFileSync:()=>JSON.stringify(profile)}:id==='./firebase'?{getOwnerActivity:async()=>Date.UTC(2027,0,1,20),recordOwnerActivity:async x=>recorded.push(x),getOwnerLabel:async()=>label}:require(id),module,__dirname);
  const sock={user:{id:'100:1@s.whatsapp.net'},sendMessage:async(jid,content)=>{sent.push({jid,content});return {key:{id:'sent-test'}};}};
  const req=(text,chat='200@s.whatsapp.net',extra={})=>module.exports.handleOwnerRequest({chatId:chat,senderId:chat,message:{key:{id:'id-'+text}},sock,text,...extra});
  return {...module.exports,recorded,sent,req};
@@ -58,4 +58,10 @@ test('recados recuperados del historial no se reenvían, y el destino administra
  assert.equal(f.sent.length,0);
  await f.req('#recado autorizado','200@s.whatsapp.net',{resolveOwnerDestination:async()=>'123@g.us'});
  assert.equal(f.sent.length,1);assert.equal(f.sent[0].jid,'123@g.us');
+});
+
+test('un recado muestra etiqueta asignada si existe sin alterar el LID',async()=>{
+ const f=fixture('Persona elegida');
+ assert.match(await f.req('#recado prueba','456@lid'),/Le envié/);
+ assert.match(f.sent[0].content.text,/De: Persona elegida \(456@lid\)/);
 });

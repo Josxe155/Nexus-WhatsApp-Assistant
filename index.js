@@ -21,12 +21,13 @@ const { parseWebSearch }=require('./services/web-search');
 const { createReminderService, isReminderRequest }=require('./services/reminders');
 const { cleanOutput,notifyOwner:baseNotifyOwner,createOwnAudit }=require('./services/own-message-audit');
 const { createAdminGroup }=require('./services/admin-group');
+const { parseLabel }=require('./services/owner-labels');
 const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./services/health');
 const { imageRequest } = require('./services/image-generation');
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode,
+  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
@@ -309,10 +310,11 @@ async function handleAdminGroup(message,session,body,live){
   if(!live||!message.key.fromMe||!sock||session!==activeSession)return false;
   const command=body.trim().toLowerCase();
   const registration=command==='#registro';
+  const labelCommand=/^#etiqueta(?:\s|$)/i.test(body);
   const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro'].includes(command);
   const action=parseAction(body);
   const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
-  if(!registration&&!known&&!contact&&!action&&!isReminderRequest(body))return false;
+  if(!registration&&!labelCommand&&!known&&!contact&&!action&&!isReminderRequest(body))return false;
   if(!firstTime(message,session.handledIds))return true;
   // Reservar en el orden de llegada antes de consultar metadatos de red.
   const operation=session.adminQueue.catch(()=>{}).then(async()=>{
@@ -328,6 +330,13 @@ async function handleAdminGroup(message,session,body,live){
     const sent=await adminGroup.send(sock,{text:cleanOutput('*Nexus* '+text)},jid,{quoted:message});
     rememberAssistantReply(jid,sent.key.id,'text');return sent;
   };
+  if(labelCommand){
+    const item=parseLabel(body,message,sock,canRecall);
+    if(!item){await reply('Cita un recado de Nexus y escribe #etiqueta Nombre, o indica #etiqueta ID@lid | Nombre.');return true;}
+    if(!await adminGroup.authorized(sock,jid))return true;
+    await setOwnerLabel(item.jid,item.label);
+    await reply('✅ Etiqueta registrada: '+item.label+' ('+item.jid+').');return true;
+  }
   if(contact){
     await handleContactApproval({message,text:body,sock,chatId:jid,owner:true,reply,adminAuthorized:true,registerSent:rememberAssistantReply,canSend:async target=>await adminGroup.authorized(sock,jid)&&!await isChatMuted(target)});
     return true;
@@ -356,7 +365,7 @@ async function handleAdminGroup(message,session,body,live){
     await reply('🩺 Estado Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo privado: '+await getChatbotMode()+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nFirebase: '+(h.lastError?'último intento falló':h.lastWrite?'heartbeat confirmado':'pendiente'));
     return true;
   }
-  await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios y contactos con confirmación citada. No hay conversación IA en grupos.');
+  await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID. No hay conversación IA en grupos.');
   return true;
   });
   session.adminQueue=operation;

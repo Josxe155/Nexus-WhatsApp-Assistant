@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { getOwnerActivity, recordOwnerActivity } = require('./firebase');
+const { getOwnerActivity, recordOwnerActivity, getOwnerLabel } = require('./firebase');
 const PROFILE = path.join(__dirname, '../config/owner-profile.local.json');
 const pending = new Map();
 const recent = new Map();
@@ -92,7 +92,8 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
   if(eventKey)bounded(recent,eventKey,now);
   try {
     const sender=String(senderId||chatId).replace(/:\d+@/,'@');
-    const who=privateJid(sender)?sender:'contacto privado';
+    let who=privateJid(sender)?sender:'contacto privado';
+    try{const label=await getOwnerLabel?.(sender);if(label)who=label+' ('+sender+')';}catch{}
     const dest=resolveOwnerDestination?await resolveOwnerDestination(sock):self;
     if(!dest)throw new Error('Registro administrativo no verificado');
     const result=await sock.sendMessage(dest,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
