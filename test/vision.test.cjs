@@ -57,7 +57,7 @@ test('Pollinations selecciona solo catálogo gratuito, entrega bytes válidos y 
  }finally{if(previous===undefined)delete process.env.POLLINATIONS_API_KEY;else process.env.POLLINATIONS_API_KEY=previous;}
 });
 
-test('petición de imagen natural o por comando envía una imagen real; nunca funciona en grupos ni con IA apagada',async()=>{
+test('petición de imagen natural envía una imagen real; nunca funciona en grupos ni con IA apagada',async()=>{
  const vm=require('node:vm'), fs=require('node:fs'), path=require('node:path');
  let enabled=true,calls=0;
  const filename=path.resolve(__dirname,'../services/image-generation.js');
@@ -66,7 +66,8 @@ test('petición de imagen natural o por comando envía una imagen real; nunca fu
  vm.compileFunction(fs.readFileSync(filename,'utf8'),['require','module','__dirname'])(id=>id==='./firebase'?{isChatbotEnabled:async()=>enabled,isChatMuted:async()=>false}:req(id),module,path.dirname(filename));
  const {imageRequest,sendGeneratedImage}=module.exports;
  assert.equal(imageRequest('genera una imagen de un gato').prompt,'un gato');
- assert.equal(imageRequest('#imagen gato').prompt,'gato');
+ assert.equal(imageRequest('#imagen gato'),null);
+ for(const phrase of ['haz una imagen de un gato','realiza una imagen de un gato','créame una imagen de un gato','¿podrías hacer una imagen de un gato?','quiero que generes una imagen de un gato'])assert.equal(imageRequest(phrase).prompt,'un gato',phrase);
  assert.equal(imageRequest('hola gato'),null);
  const sent=[], replies=[];
  const sock={sendMessage:async(jid,body)=>sent.push({jid,body})};

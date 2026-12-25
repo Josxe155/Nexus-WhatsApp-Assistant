@@ -15,6 +15,7 @@ const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
 const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
+const { imageRequest } = require('./services/image-generation');
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
@@ -271,7 +272,8 @@ async function handleMessage(message, session, live = false) {
   if (isGroup && (!plugin || plugin === assistantPlugin || !['#menu', '#s', '#sticker', '#stiker', '#s+a'].includes(cmd))) return;
 
   // El modo automático es global; #mute/#unmute permiten excluir un chat concreto.
-  const ownerInvocation = fromMe && !isGroup && (/^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
+  const selfChat = [session.sock?.user?.id,session.sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@')).includes(chatId.replace(/:\d+@/, '@'));
+  const ownerInvocation = fromMe && !isGroup && ((selfChat && !!imageRequest(body)) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
   if (!plugin && !body.startsWith('#') && (!fromMe || ownerInvocation)) {
     try {
       if (await isChatbotEnabled()) plugin = assistantPlugin;

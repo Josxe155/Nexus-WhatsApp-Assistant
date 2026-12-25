@@ -72,7 +72,7 @@ Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión d
 | `#on` / `#off` | Solo texto / apagar IA global (solo propietario) |
 | `#mute` / `#unmute` | Silenciar o reactivar un chat (solo propietario) |
 | `#estado` | Consultar estado |
-| `#imagen <descripción>` | Generar y enviar una imagen real en privado |
+| «Genera / haz / realiza una imagen de…» | Generar una imagen real en privado, sin hashtag |
 | `#voz` / `#tts` | Consultar estado y ayuda de voz |
 | `#voz on` / `#voz off` | Solo notas de voz / solo texto (global, solo propietario) |
 
