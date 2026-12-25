@@ -20,10 +20,17 @@ test('private chat still reaches the original handler', () => {
  assert.equal(shouldProceed(false,ai,ai,'#chat'),true);
 });
 
-test('menú de IA privado sin anunciar generación visual y apartado IA oculto en grupos',async()=>{
+test('menú público solo muestra stickers, edición y conversión; firma Nexus al pie',async()=>{
  const {handler}=require('../plugins/menu');let output='';
- await handler({},null,async t=>output=t,false,'#menu',true);
- assert.match(output,/@Nexus/);assert.match(output,/#bio/);assert.doesNotMatch(output,/Crear una imagen real/);
+ for(const owner of [false,true]){
+  await handler({},null,async t=>output=t,false,'#menu',owner);
+  assert.match(output,/MENÚ DE COMANDOS/);assert.match(output,/#s\+a/);
+  assert.match(output,/#toimg/);assert.match(output,/#s-name/);
+  assert.ok(output.indexOf('CREAR STICKERS')<output.indexOf('EDITAR Y CONVERTIR'));
+  assert.doesNotMatch(output,/@Nexus|#recado|#bio|#on|#off|#voz|#menu-owner|#chat|INTELIGENCIA ARTIFICIAL/);
+  assert.match(output,/\*Nexus\*$/);
+ }
  await handler({},null,async t=>output=t,true,'#menu',false);
- assert.doesNotMatch(output,/@Nexus|#recado|#bio/);assert.match(output,/#s/);
+ assert.doesNotMatch(output,/@Nexus|#recado|#bio|#toimg/);assert.match(output,/#s/);
+ assert.match(output,/\*Nexus\*$/);
 });

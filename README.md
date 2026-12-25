@@ -36,7 +36,7 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 
 | Comando | Función |
 | --- | --- |
-| `#menu` | Mostrar menú |
+| `#menu` | Mostrar menú de stickers, edición y conversión |
 | `#s` / `#sticker` / `#stiker` | Crear sticker |
 | `#s+a` | Crear sticker de video con sonido |
 
@@ -66,7 +66,7 @@ Utiliza únicamente `index.js` como punto de entrada. Los módulos antiguos de `
 | `#traducir` / `#corregir` | Traducir o corregir el texto que sigue |
 | `#actividad` / `#quien` | Consultar actividad e identidad del propietario |
 | `#recado <texto>` | Enviar un recado explícito al propietario |
-| `#ayuda` | Mostrar las herramientas de IA |
+| `#help` / `#ayuda` | Ayuda del chatbot y utilidades; no incluye comandos de stickers |
 | `#medios` | Consultar metadatos y descripciones de medios recientes del propio chat |
 | `#chat <mensaje>` / `#ai <mensaje>` | Consulta manual en privado |
 | `#on` / `#off` | Solo texto / apagar IA global (solo propietario) |

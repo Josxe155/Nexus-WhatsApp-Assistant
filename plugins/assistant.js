@@ -15,7 +15,7 @@ const { handleOwnerRequest,recognizeOwnerRequest } = require('../services/owner-
 const { updateAssistantProfileStatus, readAssistantProfileStatus, LABELS } = require('../utils/profileStatus');
 
 const command = '#chat';
-const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio', '#diagnostico', '#privacidad', '#perfil', '#verificarowner'];
+const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#help', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio', '#diagnostico', '#privacidad', '#perfil', '#verificarowner'];
 
 function senderIdOf(message) {
   return String(message.key.participant || message.key.remoteJid || '').replace(/:\d+@/, '@');
@@ -28,30 +28,50 @@ function stickerHelpRequested(text){
  const normalized=String(text||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
  return /(?:^|\b)(?:crea(?:r|me|s)?|crees|crear(?:me)?|haz(?:me)?|hagas|hacer(?:me)?|haces|gener(?:a|ar|es)|convierte|convertir)\b[^\n]{0,70}\b(?:sticker(?:s)?|pegatina(?:s)?)\b/.test(normalized)&&!/\b(?:no|nunca)\s+(?:crea|quiero|hagas|haz|generes)\b/.test(normalized);
 }
-const stickerHelp='Para crear stickers usa los comandos del menú:\n• *#s*: envíalo junto a una imagen o video, o cita el archivo.\n• *#s+a*: envíalo junto a un video con sonido para un sticker animado con audio.\n• *#menu*: consulta todos los comandos.\nLa creación de stickers es independiente de la IA.';
-function help() {
-  return [
-    '*🤖 NEXUS ASSISTANT*',
+const stickerHelp='Para crear stickers usa los comandos del menú:\n• *#s*: envíalo junto a una imagen o video, o cita el archivo.\n• *#s+a*: envíalo junto a un video con sonido para un sticker animado con audio.\n• *#menu*: consulta los comandos de stickers.\nLa creación de stickers es independiente de la IA.';
+function help(owner=false) {
+  const lines=[
+    '╭─「 *NEXUS ASSISTANT* 」',
+    '╰─ _Ayuda del chatbot_',
     '',
-    '› `@Nexus <mensaje>` o cita una respuesta de Nexus — Conversación desde tu propio teléfono.',
-    '› `#chat <mensaje>` — Conversar con Nexus.',
-    '› `#resumir <texto>` / `#explicar <tema>` — Resumen o explicación.',
-    '› `#traducir <idioma y texto>` / `#corregir <texto>` — Herramientas de escritura.',
-    '› `#on` / `#off` — Solo texto / apagar la IA global.',
-    '› `#mute` / `#unmute` — Silenciar o habilitar este chat (solo owner).',
-    '› `#estado` / `#diagnostico` — Estado del bot, diagnóstico del propietario.',
-    '› `#privacidad off/on` — Pausar o habilitar la IA y su memoria de este chat.',
-    '› `#perfil` — Información básica del propio perfil (solo propietario).',
-    '› “Recuérdame…”, “crea una encuesta…” o “busca en internet…” — Utilidades por texto natural.',
-    '› Cita un mensaje y escribe “reacciona con 👍”.',
-    '› Desde tu propio chat: “envía contacto Nombre | número | destinatario | motivo”; confirma citando la solicitud.',
-    '› Propietario: cita una respuesta de Nexus para solicitar “retira tu mensaje” o “edita tu mensaje: …”.',
-    '› `#bio` — Comprobar la biografía actual de WhatsApp (solo propietario).',
-    '› `#actividad` / `#quien` — Consultar la última actividad o identidad del propietario.',
-    '› `#recado <mensaje>` — Enviar un recado al propietario.',
-    '› `#medios` — Consultar metadatos de los últimos archivos de este chat.',
-    '› `#voz on` / `#voz off` — Solo voz / volver a solo texto (global; solo owner).',
-  ].join('\n');
+    '*CONVERSACIÓN Y HERRAMIENTAS*',
+    '› *@Nexus <mensaje>* — Consulta puntual, incluso con el modo automático apagado.',
+    '› *#chat <mensaje>* / *#ai <mensaje>* — Conversar con Nexus.',
+    '› *#resumir* / *#explicar* — Resumir o explicar un texto.',
+    '› *#traducir* / *#corregir* — Traducir o corregir un texto.',
+    '› *#medios* — Consultar metadatos de medios recientes de este chat.',
+    '› *#estado* — Estado del chatbot, silencio y memoria de este chat.',
+    '› *#voz* / *#tts* — Consultar el modo de respuesta.',
+    '› *#privacidad off/on* — Pausar o reanudar la IA y memoria de este chat.',
+    '› *#actividad* / *#quien* — Última actividad e identidad del propietario.',
+    '› *#verificarowner* — Verificar si eres el propietario.',
+    '› *#recado <mensaje>* — Dejar un recado al propietario.',
+    '› *#help* / *#ayuda* — Ver esta ayuda.',
+    '',
+    '*UTILIDADES POR TEXTO NATURAL*',
+    '› «Recuérdame…» — Programar recordatorios.',
+    '› «Crea una encuesta…» — Crear una encuesta.',
+    '› «Busca en internet…» — Consultar fuentes públicas.',
+    '› Cita un mensaje y escribe «reacciona con 👍».',
+    '› «Pásame el contacto de…» — Solicitar autorización al propietario.',
+    '› Envía una imagen, video o documento para analizarlo.',
+  ];
+  if(owner)lines.push(
+    '',
+    '*ADMINISTRACIÓN · SOLO PROPIETARIO*',
+    '› *#on* / *#off* — Solo texto / apagar respuestas automáticas.',
+    '› *#voz on* / *#voz off* — Solo audio / volver a texto.',
+    '› *#mute* / *#unmute* — Silenciar o reactivar el chat.',
+    '› *#diagnostico* / *#perfil* / *#bio* — Salud, perfil y biografía.',
+    '› *#grupos on/off* / *#privado on/off* / *#limite on/off* — Accesos y límites.',
+    '› *#listagrupos* / *#permitir* / *#quitar* — Administrar acceso a grupos (sin IA).',
+    '› *#registro* — Vincular tu grupo administrativo exclusivo.',
+    '› *#ayudaregistro* / *#etiqueta* — Ayuda del registro y etiquetas privadas.',
+    '› Solicita el envío de un contacto y confirma citando el aviso en el registro.',
+    '› Cita una respuesta propia de Nexus y solicita retirarla o editarla.',
+    '› Cita una ubicación estática y pide consultarla.'
+  );
+  return lines.join('\n');
 }
 
 async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false,selfChat=false,liveAction=true,reminderService,canRecall=()=>false,registerSent=()=>{},notifyOwner=async()=>false,resolveOwnerDestination=null,lookupSavedName=()=>null}={}) {
@@ -125,8 +145,8 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   }
 
   const media = typeof hasMedia === 'function' && (hasMedia(message) || batchMessages?.some(hasMedia));
-  if (cmd === '#ayuda') return reply(help());
-  if (cmd === '#chat' && (!arg || ['ayuda', 'help'].includes(lowerArg)) && !media) return reply(help());
+  if (cmd === '#ayuda' || cmd === '#help') return reply(help(owner));
+  if (['#chat','#ai'].includes(cmd) && (!arg || ['ayuda', 'help'].includes(lowerArg)) && !media) return reply(help(owner));
 
   if (cmd === '#chat' && lowerArg === 'reset') return reply('El motor NWA gestiona su contexto; este comando ya no está disponible.');
 
@@ -193,3 +213,4 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
 }
 
 module.exports = { command, aliases, handler, stickerHelpRequested };
+

@@ -317,7 +317,7 @@ async function handleAdminGroup(message,session,body,live){
   const command=body.trim().toLowerCase();
   const registration=command==='#registro';
   const labelCommand=/^#etiqueta(?:\s|$)/i.test(body);
-  const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#verificarowner'].includes(command);
+  const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#help','#ayuda','#verificarowner'].includes(command);
   const action=parseAction(body);
   const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
   if(!registration&&!labelCommand&&!known&&!contact&&!action&&!isReminderRequest(body))return false;
@@ -473,7 +473,7 @@ async function handleMessage(message, session, live = false) {
   };
   const reply = async (txt, {skipTyping=false} = {}) => {
     try {
-      const content = { text: plugin===assistantPlugin?formatWhatsAppText(cleanOutput(`*Nexus* ${txt}`)):`*Nexus* ${txt}` };
+      const content = { text: plugin.command==='#menu'?txt:plugin===assistantPlugin?formatWhatsAppText(cleanOutput(`*Nexus* ${txt}`)):`*Nexus* ${txt}` };
       if (plugin === assistantPlugin) {
         if (!skipTyping && !await showAssistantTyping()) return;
         const sent = await sendAssistantMessage(session.sock, chatId, content, { quoted: message });

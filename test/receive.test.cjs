@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler } = {}) {
+async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler, menuHandler } = {}) {
   const { makeEventBuffer, proto } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -115,10 +115,10 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
       isChatbotEnabled: async () => chatbotEnabled,
     },
     './plugins/voice': { command: '#voz', aliases: ['#tts'], handler: plugin.handler },
-    './plugins/menu': { command: '#menu', aliases: ['#ayuda'], handler: plugin.handler },
+    './plugins/menu': { command: '#menu', aliases: ['#comandos'], handler: menuHandler||plugin.handler },
     './plugins/assistant': {
       command: '#chat',
-      aliases: ['#ai', '#vision', '#on', '#off', '#mute', '#unmute', '#estado'],
+      aliases: ['#ai', '#vision', '#on', '#off', '#mute', '#unmute', '#estado','#help','#ayuda'],
       handler: assistantHandler || (msg => aiHandled.push(msg.key.id)),
     },
   };
@@ -513,4 +513,26 @@ test('dos stickers sin texto llegan juntos al chatbot, con IDs distintos y una s
  assert.deepEqual(batches,['visual-one,visual-two']);
  assert.equal(bot.sent.filter(x=>x.content?.text==='*Nexus* respuesta conjunta').length,1);
  assert.equal(bot.handled.length,0);
+});
+
+test('WhatsApp recibe el menú de stickers sin prefijo y con firma al final',async()=>{
+ const bot=await startBot(noop,{menuHandler:require('../plugins/menu').handler});
+ const msg=message('menu-publico');msg.message={conversation:'#menu'};
+ await bot.deliver('notify',msg);
+ const out=bot.sent.find(x=>typeof x.content?.text==='string')?.content.text;
+ assert.match(out,/^╭─「 \*MENÚ DE COMANDOS\* 」/);
+ assert.match(out,/\*Nexus\*$/);
+ assert.equal((out.match(/\*Nexus\*/g)||[]).length,1);
+ assert.doesNotMatch(out,/#on|#voz|@Nexus|#chat/);
+});
+
+test('help y ayuda se enrutan al chatbot, no al menú de stickers',async()=>{
+ const called=[];
+ const bot=await startBot(noop,{assistantHandler:async(_m,_s,reply,_g,body)=>{called.push(body);return reply('Ayuda chatbot');},menuHandler:()=>{throw Error('menú incorrecto');}});
+ for(const command of ['#help','#ayuda']){
+  const msg=message('help-'+command);msg.message={conversation:command};
+  await bot.deliver('notify',msg);
+ }
+ assert.deepEqual(called,['#help','#ayuda']);
+ assert.equal(bot.sent.filter(x=>x.content?.text==='*Nexus* Ayuda chatbot').length,2);
 });

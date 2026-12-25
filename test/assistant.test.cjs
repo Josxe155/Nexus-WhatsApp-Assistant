@@ -186,3 +186,16 @@ test('Nexus no afirma generar imágenes ni invoca servicios para hacerlo',async(
  assert.match(chat.replies[0],/No puedo crear ni editar imágenes/);
  assert.equal(calls,0);assert.equal(chat.socketCalls.length,0);
 });
+
+test('help y ayuda muestran utilidades de IA sin comandos de stickers y respetan la identidad del owner',async()=>{
+ const plugin=loadAssistant({isChatbotEnabled:async()=>false},{askText:async()=>{throw Error('la ayuda no requiere IA');}});
+ assert.ok(plugin.aliases.includes('#help'));assert.ok(plugin.aliases.includes('#ayuda'));
+ for(const command of ['#ayuda','#help']){
+  const peer=ctx(command,'100@s.whatsapp.net',false);await peer.run(plugin);
+  assert.match(peer.replies[0],/@Nexus/);assert.match(peer.replies[0],/#recado/);
+  assert.doesNotMatch(peer.replies[0],/#s\+a|#toimg|#mute|#off|#bio/);
+  const owner=ctx(command,'100@s.whatsapp.net',true);await owner.run(plugin);
+  assert.match(owner.replies[0],/#on/);assert.match(owner.replies[0],/#registro/);assert.match(owner.replies[0],/#bio/);
+  assert.doesNotMatch(owner.replies[0],/#s\+a|#toimg|#paquete|#s-name/);
+ }
+});
