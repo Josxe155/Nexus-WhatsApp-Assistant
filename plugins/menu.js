@@ -19,14 +19,20 @@ const USER_MENU = [
   '',
   '_Enlaces compatibles:_ publicaciones y reels públicos de Instagram.',
   '',
-  '*INTELIGENCIA ARTIFICIAL*',
+  '*INTELIGENCIA ARTIFICIAL · PRIVADOS*',
   '',
-  '› *#chat <mensaje>*',
-  '   Conversar con Nexus Assistant.',
-  '› *#imagen <descripción>*',
-  '   Generar una imagen con Pollinations gratuito (solo privado).',
-  '› *#voz*',
-  '   Consultar el modo global del chatbot.',
+  '› *@Nexus <mensaje>*',
+  '   Consulta manual, incluso con el modo automático apagado.',
+  '› *#chat <mensaje>* · *#ayuda*',
+  '   Conversación y herramientas de IA.',
+  '› “Genera una imagen de…”',
+  '   Crear una imagen gratuita, sin hashtag.',
+  '› *#estado* · *#voz*',
+  '   Consultar modo activo, memoria y silencio.',
+  '› *#actividad* · *#quien* · *#recado*',
+  '   Consultar al propietario o dejarle un recado.',
+  '› *#resumir* · *#explicar* · *#traducir* · *#corregir* · *#medios*',
+  '   Herramientas de texto y medios recientes.',
   '',
   '*EDITAR Y CONVERTIR*',
   '',
@@ -52,9 +58,9 @@ const USER_MENU = [
 
 const handler = async (message, sock, reply, isGroup, body, owner = false) => {
   const lines = isGroup
-    ? [...USER_MENU.slice(0, USER_MENU.indexOf('*INTELIGENCIA ARTIFICIAL*')), '🛡️ En grupos solo se permiten menú y creación de stickers. La IA y otros comandos funcionan únicamente en privado.', '', `_Duración máxima del sticker de video: ${stickerSeconds(owner)} s._`]
+    ? [...USER_MENU.slice(0, USER_MENU.indexOf('*INTELIGENCIA ARTIFICIAL · PRIVADOS*')), '🛡️ En grupos solo se permiten menú y creación de stickers. La IA y otros comandos funcionan únicamente en privado.', '', `_Duración máxima del sticker de video: ${stickerSeconds(owner)} s._`]
     : [...USER_MENU, '', `_Duración máxima del sticker de video: ${stickerSeconds(owner)} s._`];
-  if (owner && !isGroup) lines.push('', '_Menú para el dueño:_ `#menu-owner`', '`#on` / `#off` — Solo texto / apagar IA global.', '`#mute` / `#unmute` — Silenciar o reactivar este chat.', '`#voz on` — Solo voz global.');
+  if (owner && !isGroup) lines.push('', '_Menú para el dueño:_ `#menu-owner`', '`#on` / `#off` — Solo texto / apagar respuestas automáticas.', '`#mute` / `#unmute` — Silenciar o reactivar este chat.', '`#voz on` — Solo voz global.', '`#bio` — Consultar biografía.');
   await reply(`\n${lines.join('\n')}`);
 };
 

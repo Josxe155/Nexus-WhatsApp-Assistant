@@ -19,3 +19,11 @@ test('private chat still reaches the original handler', () => {
  assert.equal(shouldProceed(false,undefined,ai,'hola'),true);
  assert.equal(shouldProceed(false,ai,ai,'#chat'),true);
 });
+
+test('menú de IA privado actualizado sin anunciar #imagen y apartado IA oculto en grupos',async()=>{
+ const {handler}=require('../plugins/menu');let output='';
+ await handler({},null,async t=>output=t,false,'#menu',true);
+ assert.match(output,/@Nexus/);assert.match(output,/#bio/);assert.doesNotMatch(output,/#imagen/);
+ await handler({},null,async t=>output=t,true,'#menu',false);
+ assert.doesNotMatch(output,/@Nexus|#recado|#bio/);assert.match(output,/#s/);
+});
