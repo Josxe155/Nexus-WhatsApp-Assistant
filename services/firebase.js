@@ -5,6 +5,7 @@ const {getDatabase}=require('firebase-admin/database');
 const {getFirestore,FieldValue}=require('firebase-admin/firestore');
 const crypto = require('crypto');
 const {aggregate:aggregateOwnerConversations,valid:validOwnerConversationId}=require('./owner-conversations');
+const {isExemptContact}=require('./call-policy');
 const config = require('../config');
 
 let app;
@@ -66,6 +67,7 @@ const safeKey = (value) => crypto.createHash('sha256').update(String(value)).dig
 
 async function isOwnerMuted(chatId) {
   requireReady();
+  if(isExemptContact(chatId))return false;
   const key = safeKey(chatId);
   const cached = mutedChatsCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
@@ -108,6 +110,7 @@ async function setChatPrivacy(chatId,optOut){
 }
 async function setChatMuted(chatId, muted) {
   requireReady();
+  if(muted&&isExemptContact(chatId))return false;
   const key = safeKey(chatId);
   return serializeState(async()=>{
     const ref = rtdb.ref(`nexus/mutedChats/${key}`);
@@ -116,6 +119,7 @@ async function setChatMuted(chatId, muted) {
     mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });
     boundMutedCache();
     chatMemoryVersions.set(key,(chatMemoryVersions.get(key)||0)+1);
+    return true;
   });
 }
 // Un único estado global: los valores booleanos anteriores migran sin perder el estado.
@@ -251,6 +255,12 @@ async function getOwnerConversationStats(){
   requireReady();
   return (await rtdb.ref('nexus/admin/ownerConversationStats').get()).val()||{};
 }
+async function getCallRejectMode(){
+  requireReady();return (await rtdb.ref('nexus/admin/calls/reject').get()).val()===true;
+}
+async function setCallRejectMode(value){
+  requireReady();await rtdb.ref('nexus/admin/calls/reject').set(value===true);
+}
 async function getOwnerActivity() {
   requireReady();
   const snap = await rtdb.ref('nexus/ownerActivity/lastMessageAt').get();
@@ -258,7 +268,7 @@ async function getOwnerActivity() {
 }
 
 module.exports = {
-  recordOwnerActivity, getOwnerActivity, recordOwnerConversation, getOwnerConversationStats, getOwnerLabel, setOwnerLabel, recordBotReply, hasBotReplyProof, memoryAllowed, memoryToken,
+  getCallRejectMode, setCallRejectMode, recordOwnerActivity, getOwnerActivity, recordOwnerConversation, getOwnerConversationStats, getOwnerLabel, setOwnerLabel, recordBotReply, hasBotReplyProof, memoryAllowed, memoryToken,
   initializeFirebase, isChatMuted, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,

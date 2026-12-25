@@ -16,6 +16,7 @@ const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
 const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats}=require('./services/owner-conversations');
+const {classifyCallPolicy,createCallPolicy}=require('./services/call-policy');
 const { parseContactIntent,isContactConfirmation,handleContactApproval }=require('./services/contact-approval');
 const { parseAction,executeAction }=require('./services/chat-actions');
 const { parseWebSearch }=require('./services/web-search');
@@ -28,7 +29,7 @@ const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./ser
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats,
+  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, getCallRejectMode, setCallRejectMode,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
@@ -167,6 +168,7 @@ function newCommandSession() {
 let activeSession = newCommandSession();
 const adminGroup=createAdminGroup({getDb:async()=>(await initializeFirebase()).rtdb,logger});
 const resolveOwnerDestination=sock=>adminGroup.destination(sock);
+const callPolicy=createCallPolicy({getMode:getCallRejectMode,setMode:setCallRejectMode,logger});
 const notifyOwner=(sock,event)=>baseNotifyOwner(sock,event,resolveOwnerDestination,rememberAssistantReply);
 const ownAudit=createOwnAudit({notify:notifyOwner});
 async function reminderDestination(sock,chatId){
@@ -318,11 +320,12 @@ async function handleAdminGroup(message,session,body,live){
   const command=body.trim().toLowerCase();
   const registration=command==='#registro';
   const stats=classifyOwnerStats(body);
+  const calls=classifyCallPolicy(body);
   const labelCommand=/^#etiqueta(?:\s|$)/i.test(body);
   const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#help','#ayuda','#verificarowner'].includes(command);
   const action=parseAction(body);
   const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
-  if(!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!isReminderRequest(body))return false;
+  if(!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!calls&&!isReminderRequest(body))return false;
   if(!firstTime(message,session.handledIds))return true;
   // Reservar en el orden de llegada antes de consultar metadatos de red.
   const operation=session.adminQueue.catch(()=>{}).then(async()=>{
@@ -338,6 +341,10 @@ async function handleAdminGroup(message,session,body,live){
     const sent=await adminGroup.send(sock,{text:formatWhatsAppText(cleanOutput('*Nexus* '+text))},jid,{quoted:message});
     rememberAssistantReply(jid,sent.key.id,'text');return sent;
   };
+  if(calls){
+    try{await reply(await callPolicy.command(calls));}catch{await reply('No pude confirmar el estado de las llamadas en Firebase.');}
+    return true;
+  }
   if(stats){
     try{
       const rows=await getOwnerConversationStats();
@@ -381,7 +388,7 @@ async function handleAdminGroup(message,session,body,live){
     await reply('🩺 Estado Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo privado: '+await getChatbotMode()+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nFirebase: '+(h.lastError?'último intento falló':h.lastWrite?'heartbeat confirmado':'pendiente'));
     return true;
   }
-  await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID, #conversaciones para tus estadísticas privadas. No hay conversación IA en grupos.');
+  await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID, #conversaciones para tus estadísticas privadas, #juego on/off y #llamadas para gestionar llamadas. No hay conversación IA en grupos.');
   return true;
   });
   session.adminQueue=operation;
@@ -405,6 +412,18 @@ async function handleMessage(message, session, live = false) {
       const event=ownerConversationEvent(message,session.sock,{body,media:hasAssistantMedia(message),quotedBot:isNexusQuote(message,session.sock,chatId)});
       if(event&&typeof recordOwnerConversation==='function')void recordOwnerConversation(event).catch(()=>logger.warn('[Estadísticas] No se pudo registrar una interacción.'));
     }
+  }
+  const requestedCallMode=classifyCallPolicy(body);
+  if(live&&fromMe&&!chatId.endsWith('@g.us')&&requestedCallMode&&/^@nexus(?:[,:\s]|$)/i.test(body)&&session===activeSession&&session.connected){
+    if(!firstTime(message,session.handledIds))return;
+    try{
+      const dest=await adminGroup.destination(session.sock);
+      if(!dest)return;
+      const text=await callPolicy.command(requestedCallMode);
+      const sent=await adminGroup.send(session.sock,{text:formatWhatsAppText('*Nexus* '+text)},dest);
+      rememberAssistantReply(dest,sent.key.id,'text');
+    }catch{logger.warn('[Llamadas] No se confirmó el cambio de modo.');}
+    return;
   }
   if (!body && !hasAssistantMedia(message)) return;
   if(!chatId.endsWith('@g.us')&&classifyOwnerStats(body)){
@@ -690,6 +709,10 @@ async function connectToWhatsApp() {
     }
 
     currentSock.ev.on('creds.update', saveCreds);
+    currentSock.ev.on('call', calls=>{
+      if(currentSock!==activeSession.sock||!session.connected)return;
+      void callPolicy.onCalls(currentSock,calls,{isActive:()=>currentSock===activeSession.sock&&session.connected}).catch(()=>logger.warn('[Llamadas] No se verificó el modo o el origen; no se rechazó.')); 
+    });
 
     let pairingCode = '';
     let codeRequested = false;

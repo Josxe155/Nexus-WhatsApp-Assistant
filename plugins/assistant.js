@@ -68,6 +68,7 @@ function help(owner=false) {
     '› *#registro* — Vincular tu grupo administrativo exclusivo.',
     '› *#ayudaregistro* / *#etiqueta* — Ayuda del registro y etiquetas privadas.',
     '› *#conversaciones* — Tus chats más frecuentes; solo en el registro privado.',
+    '› *#juego on/off* / *#llamadas* — Control de llamadas entrantes en el registro.',
     '› Solicita el envío de un contacto y confirma citando el aviso en el registro.',
     '› Cita una respuesta propia de Nexus y solicita retirarla o editarla.',
     '› Cita una ubicación estática y pide consultarla.'
@@ -101,7 +102,8 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   if (cmd === '#mute' || cmd === '#unmute') {
     if (!owner) return reply('⛔ Solo el propietario puede silenciar o habilitar chats.');
     const muted = cmd === '#mute';
-    await setChatMuted(chatId, muted);
+    if(muted&&[chatId,message.key.remoteJidAlt].some(jid=>require('../services/call-policy').isExemptContact(jid)))return reply('Este contacto tiene una excepción privada de silencio configurada por el propietario.');
+    if(await setChatMuted(chatId, muted)===false)return reply('Este contacto tiene una excepción privada de silencio configurada por el propietario.');
     console.info('[NWA] Chat privado: '+(muted?'silenciado, memoria pausada':'habilitado'));
     return reply(muted ? '🔇 Este chat quedó silenciado para Nexus Assistant. No guardaré nuevos mensajes en la memoria de este chat.' : '🔊 Silencio del propietario retirado. La IA y su memoria dependen del modo global y de la privacidad elegida por el usuario.');
   }

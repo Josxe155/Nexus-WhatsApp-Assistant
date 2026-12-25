@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler, menuHandler, adminGroupJid=null, statsRows={} } = {}) {
+async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -102,6 +102,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './utils/tempCleaner': { startTempCleaner: noop },
     './services/owner-messenger': { observeOwner: async () => {} },
     './services/owner-conversations': require('../services/owner-conversations'),
+    './services/call-policy': callPolicyFixture?{...require('../services/call-policy'),createCallPolicy:()=>callPolicyFixture}:require('../services/call-policy'),
     './services/owner-labels': {parseLabel:()=>null},
     './services/contact-names': {createContactNames:()=>({observe:noop,lookup:()=>null})},
     './services/admin-group': {createAdminGroup:()=>({attach:noop,isSelf:()=>false,authorized:async(_sock,jid)=>jid===adminGroupJid,destination:async()=>adminGroupJid,configured:async()=>adminGroupJid,register:async()=>false,send:async(_sock,content,jid)=>{sent.push({jid,content});return {key:{id:'admin-response'}}}})},
@@ -579,4 +580,18 @@ test('llegan al contador solo los mensajes manuales del dueño, no comandos ni h
  assert.equal(bot.statsEvents.length,1);
  assert.deepEqual(bot.statsEvents[0].ids,[firstChat]);
  assert.doesNotMatch(JSON.stringify(bot.statsEvents[0]),/hola/);
+});
+
+test('solo órdenes desde la cuenta real o registro exclusivo cambian el modo de llamadas',async()=>{
+ const group='777@g.us',commands=[],bot=await startBot(noop,{adminGroupJid:group,callPolicyFixture:{command:async mode=>{commands.push(mode);return 'modo '+mode},onCalls:async()=>{}}});
+ const msg=(id,jid,fromMe,body)=>({key:{id,remoteJid:jid,fromMe},message:{conversation:body},messageTimestamp:Math.floor(Date.now()/1000)});
+ await bot.deliver('notify',msg('fake-owner',group,false,'#juego on'));
+ await bot.deliver('notify',msg('foreign-group','888@g.us',true,'#juego on'));
+ await bot.deliver('append',msg('old',firstChat,true,'@Nexus voy a jugar'));
+ assert.deepEqual(commands,[]);
+ await bot.deliver('notify',msg('own',firstChat,true,'@Nexus voy a jugar'));
+ assert.deepEqual(commands,['reject']);
+ assert.equal(bot.sent.at(-1).jid,group);
+ await bot.deliver('notify',msg('stop',group,true,'#juego off'));
+ assert.deepEqual(commands,['reject','allow']);
 });
