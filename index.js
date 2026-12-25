@@ -16,7 +16,7 @@ const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
 const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats,recentChatCandidates,createSyncedContext}=require('./services/owner-conversations');
-const {classifyCallPolicy,createCallPolicy,callRejectionNotice}=require('./services/call-policy');
+const {classifyCallPolicy,classifyMessagePolicy,createCallPolicy,callRejectionNotice,isExemptContact}=require('./services/call-policy');
 const {createSpamProtection}=require('./services/spam-protection');
 const {isNexusMention}=require('./services/invocation');
 const {toleranceNotice}=require('./services/tolerance');
@@ -32,7 +32,7 @@ const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./ser
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isManualInvocationPaused, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, recordExistingConversations, getExistingConversations, memoryToken, getCallRejectMode, setCallRejectMode, pauseSpamChats,
+  initializeFirebase, isChatMuted, isManualInvocationPaused, isChatbotEnabled, getChatbotMode, setChatbotMode, setChatMuted, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, recordExistingConversations, getExistingConversations, memoryToken, getCallRejectMode, setCallRejectMode, pauseSpamChats,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
@@ -320,6 +320,24 @@ function describeCommand(message, body, isGroup, sourceSock) {
   return `En ${where}: ${text}`;
 }
 
+// Controles de mensajes de lenguaje natural, exclusivamente para el propietario verificado.
+async function applyMessagePolicy(action,sock,message,{group=false}={}){
+ const jid=message.key.remoteJid;
+ if(action==='status'){
+  const mode=await getChatbotMode();
+  return '💬 Respuestas automáticas: '+(mode==='off'?'apagadas':mode==='voice'?'solo voz':'solo texto')+'.'+(!group?' Este chat: '+(await isChatMuted(jid)?'silenciado':'habilitado')+'.':'')+' No modifica las notificaciones de WhatsApp.';
+ }
+ if(action==='mute'||action==='unmute'){
+  if(group)return 'Para silenciar un chat concreto, escribe @Nexus silencia este chat dentro del chat privado correspondiente.';
+  if(action==='mute'&&[jid,message.key.remoteJidAlt].some(id=>isExemptContact(id)))return 'Este contacto tiene una excepción de silencio configurada por ti.';
+  if(await setChatMuted(jid,action==='mute')===false)return 'No se cambió el silencio: el contacto está protegido.';
+  const name=jid;return action==='mute'?'🔇 Respuestas y memoria automáticas pausadas en '+name+'. Se conserva la invocación manual @Nexus.':'🔊 Silencio del propietario retirado en '+name+'. Se respeta el modo global y la privacidad del chat.';
+ }
+ const mode=await setChatbotMode(action);
+ await updateAssistantProfileStatus(sock,mode!=='off',logger,true);
+ return '💬 Respuestas automáticas de Nexus: '+(mode==='off'?'desactivadas. @Nexus sigue disponible.':mode==='voice'?'activadas, solo audio.':'activadas, solo texto.')+' No cambia las llamadas ni las notificaciones del teléfono.';
+}
+
 // Ruta administrativa exclusiva: nunca invoca proveedores de IA ni almacena contexto de grupos.
 async function handleAdminGroup(message,session,body,live){
   const jid=message.key.remoteJid,sock=session.sock;
@@ -328,11 +346,12 @@ async function handleAdminGroup(message,session,body,live){
   const registration=command==='#registro';
   const stats=classifyOwnerStats(body);
   const calls=classifyCallPolicy(body);
+  const messagesMode=classifyMessagePolicy(body);
   const labelCommand=/^#etiqueta(?:\s|$)/i.test(body);
   const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#help','#ayuda','#verificarowner'].includes(command);
   const action=parseAction(body);
   const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
-  if(!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!calls&&!isReminderRequest(body))return false;
+  if(!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!calls&&!messagesMode&&!isReminderRequest(body))return false;
   if(!firstTime(message,session.handledIds))return true;
   // Reservar en el orden de llegada antes de consultar metadatos de red.
   const operation=session.adminQueue.catch(()=>{}).then(async()=>{
@@ -350,6 +369,10 @@ async function handleAdminGroup(message,session,body,live){
   };
   if(calls){
     try{await reply(await callPolicy.command(calls));}catch{await reply('No pude confirmar el estado de las llamadas en Firebase.');}
+    return true;
+  }
+  if(messagesMode){
+    try{await reply(await applyMessagePolicy(messagesMode,sock,message,{group:true}));}catch{await reply('No pude confirmar el estado de los mensajes en Firebase.');}
     return true;
   }
   if(stats){
@@ -442,17 +465,21 @@ async function handleMessage(message, session, live = false, countRecent = false
       }catch{logger.warn('[Protección] No se confirmó la pausa por spam.');}
     }
   }
-  const requestedCallMode=classifyCallPolicy(body);
-  if((live||(countRecent&&isRecent(message,Math.floor(Date.now()/1000)-30)))&&fromMe&&!chatId.endsWith('@g.us')&&requestedCallMode&&(isNexusMention(body)||/^#(?:llamadas|juego)(?:\s|$)/i.test(body))&&session.sock?.user?.id&&session===activeSession&&session.connected){
+  const requestedCallMode=classifyCallPolicy(body),requestedMessageMode=classifyMessagePolicy(body);
+  const explicitCall=!!requestedCallMode&&(isNexusMention(body)||/^#(?:llamadas|juego)(?:\s|$)/i.test(body));
+  const explicitMessage=!!requestedMessageMode&&isNexusMention(body);
+  if(fromMe&&/^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(chatId)&&(explicitCall||explicitMessage)){
+    // Los eventos antiguos no accionan ni caen al modelo conversacional.
+    if(!(live||(countRecent&&isRecent(message,Math.floor(Date.now()/1000)-30)))||!session.sock?.user?.id||session!==activeSession||!session.connected)return;
     if(!firstTime(message,session.handledIds))return;
-    try{
-      const dest=await adminGroup.destination(session.sock);
-      if(!dest)return;
-      const text=await callPolicy.command(requestedCallMode);
+    const operation=session.adminQueue.catch(()=>{}).then(async()=>{
+      if(session!==activeSession||!session.connected)return;
+      const dest=await adminGroup.destination(session.sock);if(!dest)return;
+      const text=explicitCall?await callPolicy.command(requestedCallMode):await applyMessagePolicy(requestedMessageMode,session.sock,message);
       const sent=await adminGroup.send(session.sock,{text:formatWhatsAppText('*Nexus* '+text)},dest);
       rememberAssistantReply(dest,sent.key.id,'text');
-    }catch{logger.warn('[Llamadas] No se confirmó el cambio de modo.');}
-    return;
+    }).catch(()=>logger.warn('[Controles] No se confirmó el cambio de modo.'));
+    session.adminQueue=operation;await operation;return;
   }
   if (!body && !hasAssistantMedia(message)) return;
   if(!chatId.endsWith('@g.us')&&classifyOwnerStats(body)){

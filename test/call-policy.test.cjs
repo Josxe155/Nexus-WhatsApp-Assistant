@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {classifyCallPolicy,createCallPolicy,isExemptContact,callRejectionNotice,RING_MS}=require('../services/call-policy');
+const {classifyCallPolicy,classifyMessagePolicy,createCallPolicy,isExemptContact,callRejectionNotice,RING_MS}=require('../services/call-policy');
 const good='123456789',friend='987654321',now=Date.now();
 const calls=[];
 const fixture=({wait=async()=>{},clock=()=>now}={})=>{
@@ -43,7 +43,7 @@ test('si no hay configuración privada válida no se activa ni se rechaza',async
 test('variantes naturales de silenciar llamadas se interceptan y no confunden chats ni preguntas',()=>{
  for(const text of ['@nexus silenciar llamadas','@nexus quiero que silencies las llamadas que entren','@Nexus, quiero silenciar todas las llamadas','@NEXUS quiero que rechaces cualquier llamada','＠Nexus silenciar llamadas','#llamadas silenciar'])assert.equal(classifyCallPolicy(text),'reject',text);
  for(const text of ['@nexus quiero que permitas las llamadas que entren','@nexus deja de silenciar las llamadas','#llamadas desilenciar'])assert.equal(classifyCallPolicy(text),'allow',text);
- for(const text of ['@nexus no silencies las llamadas','@nexus ¿cómo puedo silenciar llamadas?','@nexus silencia el chat','@nexus silencia llamadas de María','cita: silenciar llamadas'])assert.equal(classifyCallPolicy(text),null,text);
+ for(const text of ['@nexus ¿cómo puedo silenciar llamadas?','@nexus silencia el chat','@nexus silencia llamadas de María','cita: silenciar llamadas'])assert.equal(classifyCallPolicy(text),null,text);
 });
 
 test('espera dos segundos, avisa solo tras rechazo confirmado, sin duplicar',async()=>{
@@ -75,4 +75,21 @@ test('rechazo no confirmado no genera aviso ni reintento',async()=>{
  const call=offer('failure'),opts={onRejected:async()=>notices++};
  await f.policy.onCalls(f.sock,[call],opts);await f.policy.onCalls(f.sock,[call],opts);
  assert.equal(attempts,1);assert.equal(notices,0);
+});
+
+test('control de rechazo reconoce desactivar/activar el rechazo, conjugaciones y estado',()=>{
+ for(const x of ['@nexus desactiva el rechazo de llamadas','@nexus quiero que desactives el rechazo automático de las llamadas','@Nexus quita el bloqueo de llamadas','@nexus no rechaces las llamadas','@nexus quiero que no silencies las llamadas','@nexus vuelve a permitir las llamadas'])assert.equal(classifyCallPolicy(x),'allow',x);
+ for(const x of ['@nexus activa el rechazo de llamadas','@Nexus, por favor, habilita el rechazo automático de las llamadas','@nexus quiero que actives el rechazo de llamadas'])assert.equal(classifyCallPolicy(x),'reject',x);
+ for(const x of ['@nexus estado del rechazo de llamadas','@nexus ¿está activo el rechazo de llamadas?','@nexus ¿estás rechazando llamadas?'])assert.equal(classifyCallPolicy(x),'status',x);
+ for(const x of ['@nexus explícame cómo desactivar el rechazo de llamadas','@nexus rechaza las llamadas de alguien','@nexus dijo que desactiva el rechazo de llamadas'])assert.equal(classifyCallPolicy(x),null,x);
+});
+test('variantes de mensajes distinguen modo global, chat actual, texto y voz sin afectar llamadas',()=>{
+ for(const [action,inputs] of Object.entries({
+ off:['@nexus silencia los mensajes','@nexus desactiva las respuestas automáticas','@nexus no respondas mensajes','@nexus quiero que silencies todos los mensajes','@nexus activa el silencio de mensajes'],
+ text:['@nexus reactiva los mensajes','@nexus responde solo por texto','@nexus vuelve a responder mensajes','@nexus desactiva el silencio de mensajes'],
+ voice:['@nexus responde por voz','@nexus quiero que respondas por audio'],
+ 'voice-off':['@nexus desactiva el modo de voz'],mute:['@nexus silencia este chat','@nexus quiero que pauses este chat'],
+ unmute:['@nexus reactiva este chat','@nexus vuelve a responder en este chat'],status:['@nexus estado de los mensajes','@nexus estás respondiendo mensajes']
+ }))for(const x of inputs){assert.equal(classifyMessagePolicy(x),action,x);assert.equal(classifyCallPolicy(x),null);}
+ for(const x of ['@nexus silencia las llamadas','@nexus no silencies a María','@nexus explícame cómo silenciar mensajes','@nexus lee mis mensajes','@nexus borra mis mensajes','@nexus quiero que silencies las notificaciones del teléfono'])assert.equal(classifyMessagePolicy(x),null,x);
 });

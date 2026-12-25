@@ -4,6 +4,7 @@ const {
   isChatMuted, isManualInvocationPaused, setChatMuted, isPrivacyOptOut, setChatPrivacy, isChatbotEnabled, setChatbotEnabled, getChatbotMode,
 } = require('../services/firebase');
 const {isNexusMention,stripNexusMention}=require('../services/invocation');
+const {classifyCallPolicy,classifyMessagePolicy}=require('../services/call-policy');
 const { respond, hasMedia, describeStoredMedia } = require('../services/nwa-chatbot');
 const { sendVoiceReply } = require('../services/voice');
 const { isReminderRequest }=require('../services/reminders');
@@ -70,6 +71,9 @@ function help(owner=false) {
     '› *#ayudaregistro* / *#etiqueta* — Ayuda del registro y etiquetas privadas.',
     '› *#conversaciones* — Tus chats más frecuentes; solo en el registro privado.',
     '› *#juego on/off* / *#llamadas* — Control de llamadas entrantes en el registro.',
+    '› «@Nexus activa/desactiva el rechazo de llamadas» — Control natural de llamadas.',
+    '› «@Nexus silencia/reactiva los mensajes» — Control natural de respuestas automáticas.',
+    '› «@Nexus silencia/reactiva este chat» — Solo en el chat privado correspondiente.',
     '› Solicita el envío de un contacto y confirma citando el aviso en el registro.',
     '› Cita una respuesta propia de Nexus y solicita retirarla o editarla.',
     '› Cita una ubicación estática y pide consultarla.'
@@ -88,6 +92,10 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   const cmd = rawCommand.toLowerCase();
   const arg = rest.join(' ').trim();
   const lowerArg = arg.toLowerCase();
+  if(!message.key.fromMe&&isNexusMention(body)&&(classifyCallPolicy(body)||classifyMessagePolicy(body))){
+    if(await blocked())return;
+    return reply('Solo el propietario puede cambiar los controles de llamadas o respuestas automáticas de Nexus. Si quieres pausar la IA de tu propio chat, usa #privacidad off.');
+  }
 
   if (!liveAction&&['#on','#off','#mute','#unmute','#privacidad'].includes(cmd))return;
   if (cmd === '#on' || cmd === '#off') {

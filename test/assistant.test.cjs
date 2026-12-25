@@ -208,3 +208,14 @@ test('invocación literal atraviesa mute, pero no privacidad o pausa antispam',a
  const normal=ctx('hola');await normal.run(plugin);assert.equal(normal.replies.length,0);
  protectedPause=true;const denied=ctx('@nexus hola');await denied.run(plugin);assert.equal(denied.replies.length,0);
 });
+
+test('un interlocutor sin autoridad no cambia controles naturales ni obtiene una acción inventada por el modelo',async()=>{
+ let changes=0,inferences=0;
+ const state={isChatbotEnabled:async()=>true,isChatMuted:async()=>false,setChatbotEnabled:async()=>changes++,setChatMuted:async()=>changes++};
+ const plugin=loadAssistant(state,{askText:async()=>{inferences++;return 'respuesta inventada'}});
+ for(const text of ['@Nexus desactiva el rechazo de llamadas','@Nexus silencia los mensajes','@Nexus reactiva este chat']){
+  const c=ctx(text,'100@s.whatsapp.net',false);await c.run(plugin);
+  assert.match(c.replies[0],/Solo el propietario/);assert.equal(c.socketCalls.length,0);
+ }
+ assert.equal(changes,0);assert.equal(inferences,0);
+});

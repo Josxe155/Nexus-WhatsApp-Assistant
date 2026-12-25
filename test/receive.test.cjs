@@ -40,6 +40,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
   const timers = [];
   const pairingRequests = [];
   const statsEvents = [];
+  const controlEvents=[];let currentMode=chatbotEnabled?'text':'off';
   let statsReads=0;
   const plugin = {
     command: '#s',
@@ -123,6 +124,9 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
       isChatMuted: async () => muted,
       isManualInvocationPaused:async()=>manualPaused,
       isChatbotEnabled: async () => chatbotEnabled,
+      getChatbotMode:async()=>currentMode,
+      setChatbotMode:async value=>{controlEvents.push(value);currentMode=value==='voice-off'?(currentMode==='off'?'off':'text'):value;return currentMode;},
+      setChatMuted:async (jid,value)=>{controlEvents.push([jid,value]);return true;},
       recordOwnerConversation:async event=>statsEvents.push(event),
       getOwnerConversationStats:async()=>{statsReads++;return statsRows;},
       getExistingConversations:async()=>existingRows,
@@ -177,6 +181,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     timers,
     pairingRequests,
     statsEvents,
+    controlEvents,
     get statsReads(){return statsReads;},
     sent,
     presence,
@@ -663,4 +668,22 @@ test('el aviso de llamada confirmada llega exclusivamente al registro del propie
  const noGroup=await startBot(noop,{callPolicyFixture:fixture});
  noGroup.socket.ev.emit('call',[{status:'offer'}]);await idle();await idle();
  assert.equal(noGroup.sent.length,0);
+});
+
+test('desactivar rechazo natural del dueño no llega al modelo y las órdenes de mensajes son independientes',async()=>{
+ const group='777@g.us',calls=[],bot=await startBot(noop,{adminGroupJid:group,chatbotEnabled:true,callPolicyFixture:{command:async mode=>{calls.push(mode);return 'modo '+mode},onCalls:async()=>{}}});
+ const m=(id,jid,body,fromMe=true)=>({key:{id,remoteJid:jid,fromMe},message:{conversation:body},messageTimestamp:Math.floor(Date.now()/1000)});
+ await bot.deliver('notify',m('callallow','999@s.whatsapp.net','@nexus desactiva el rechazo de llamadas'));
+ await bot.deliver('notify',m('off','999@s.whatsapp.net','@nexus silencia los mensajes'));
+ await bot.deliver('notify',m('text','999@s.whatsapp.net','@nexus reactiva los mensajes'));
+ await bot.deliver('notify',m('voice',group,'@nexus responde por voz'));
+ await bot.deliver('notify',m('mute',firstChat,'@nexus silencia este chat'));
+ await bot.deliver('notify',m('unmute',firstChat,'@nexus reactiva este chat'));
+ await bot.deliver('notify',m('status','999@s.whatsapp.net','@nexus estado de los mensajes'));
+ assert.deepEqual(calls,['allow']);
+ assert.deepEqual(bot.controlEvents,['off','text','voice',[firstChat,true],[firstChat,false]]);
+ assert.ok(bot.sent.every(x=>x.jid===group));assert.equal(bot.aiHandled.length,0);
+ await bot.deliver('notify',m('other-group','888@g.us','@nexus silencia los mensajes'));
+ await bot.deliver('notify',m('nonowner',firstChat,'@nexus desactiva las respuestas automáticas',false));
+ assert.deepEqual(bot.controlEvents,['off','text','voice',[firstChat,true],[firstChat,false]]);
 });
