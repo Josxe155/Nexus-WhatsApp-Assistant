@@ -3,7 +3,7 @@
 // =====================================================
 // Reglas:
 // - Texto normal: Groq primero.
-// - Documentos/adjuntos: Gemini, con OpenRouter y Pollinations gratuito de respaldo.
+// - Documentos/adjuntos: Gemini, con OpenRouter gratuito de respaldo.
 // - Visión: Gemini analiza el archivo actual, nunca conversaciones de otros chats.
 // - OpenRouter: respaldo textual.
 // - Si las APIs principales quedan sin tokens/cuota/créditos, Nexus se apaga solo.
@@ -11,7 +11,6 @@
 
 import { CONFIG } from '../configuracion.js';
 import { analizarGemini, analizarOpenRouterVision } from '../apis/vision.js';
-import { pollinationsTexto, pollinationsVision } from '../apis/pollinations-free.js';
 import { preguntarGroqTexto } from '../apis/groq.js';
 import { preguntarOpenRouterTexto } from '../apis/openrouter.js';
 import { estado, guardarEstado } from './estado.js';
@@ -100,7 +99,7 @@ async function marcarProveedor(nombre, disponible, error = null) {
 }
 
 function proveedoresCriticos() {
-  return ['groq', 'openrouter', 'pollinations'];
+  return ['groq', 'openrouter'];
 }
 
 function todasLasApisSinTokens() {
@@ -131,15 +130,9 @@ export async function responderTextoConIA(texto, opciones = {}) {
     await guardarUltimaApi('groq-texto');
     return humanizarRespuestaIA(respuesta);
   } catch (errorGroq) {
-    try {
-      const respuesta = await usarProveedor('openrouter', () => preguntarOpenRouterTexto(texto, opciones));
-      await guardarUltimaApi('openrouter-texto');
-      return humanizarRespuestaIA(respuesta);
-    } catch (_) {
-      const respuesta = await usarProveedor('pollinations', () => pollinationsTexto(texto));
-      await guardarUltimaApi('pollinations-texto');
-      return humanizarRespuestaIA(respuesta);
-    }
+    const respuesta = await usarProveedor('openrouter', () => preguntarOpenRouterTexto(texto, opciones));
+    await guardarUltimaApi('openrouter-texto');
+    return humanizarRespuestaIA(respuesta);
   }
 }
 
@@ -156,14 +149,8 @@ export async function responderAdjuntoConIA(input) {
       await guardarUltimaApi('openrouter-'+input.tipo);
       return humanizarRespuestaIA(respuesta);
     } catch (_) {
-      try {
-        const respuesta = await pollinationsVision(input);
-        await guardarUltimaApi('pollinations-'+input.tipo);
-        return humanizarRespuestaIA(respuesta);
-      }catch(_){
-        await guardarUltimaApi('vision-fallo-'+input.tipo);
-        return humanizarRespuestaIA(respuestaVisionNoDisponible(input.tipo));
-      }
+      await guardarUltimaApi('vision-fallo-'+input.tipo);
+      return humanizarRespuestaIA(respuestaVisionNoDisponible(input.tipo));
     }
   }
 }
@@ -179,7 +166,6 @@ async function probarProveedor(nombre) {
 
   if (nombre === 'groq') return preguntarGroqTexto(texto, opcionesPrueba);
   if (nombre === 'openrouter') return preguntarOpenRouterTexto(texto, opcionesPrueba);
-  if (nombre === 'pollinations') return pollinationsTexto(texto);
   throw new Error(`Proveedor desconocido: ${nombre}`);
 }
 

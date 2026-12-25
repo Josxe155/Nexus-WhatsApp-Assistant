@@ -15,7 +15,6 @@ function loadAssistant(state, ai = {}, profile = {}) {
   compile((id) => {
     if (id === '../services/firebase') return {isChatMuted:async()=>false,isPrivacyOptOut:async()=>false,setChatPrivacy:async()=>{},...state,getChatbotMode:state.getChatbotMode || (async()=>await state.isChatbotEnabled()?'text':'off')};
     if (id === '../services/owner-messenger') return { handleOwnerRequest:async()=>null };
-    if (id === '../services/image-generation') return { imageRequest:()=>null, sendGeneratedImage:async()=>{} };
     if (id === '../services/voice') return { sendVoiceReply: ai.sendVoiceReply || (async () => false) };
     if (id === '../services/nwa-chatbot') return { hasMedia: m => !!m.message?.imageMessage, respond: async (chat, sender, msg, _sock, prompt, batch) => ai.askText ? ai.askText(chat, sender, prompt, msg, batch) : 'respuesta IA' };
     if (id === '../utils/profileStatus') return { LABELS:{on:'activado',off:'desactivado'}, readAssistantProfileStatus:async()=>{profile.reads=(profile.reads||0)+1;return {available:true,status:'activado'};}, updateAssistantProfileStatus: async (_sock, enabled) => { profile.calls?.push(enabled); return true; } };
@@ -177,4 +176,13 @@ test('solicitud natural de sticker muestra comandos existentes sin llamar IA ni 
   assert.match(chat.replies[0],/#s\+a/);assert.match(chat.replies[0],/#menu/);
  }
  assert.equal(calls,0);
+});
+
+test('Nexus no afirma generar imágenes ni invoca servicios para hacerlo',async()=>{
+ let calls=0;
+ const plugin=loadAssistant({isChatbotEnabled:async()=>true},{askText:async()=>{calls++;return 'IA';}});
+ const chat=ctx('quiero que generes una imagen de un gato','100@s.whatsapp.net',false);
+ await chat.run(plugin);
+ assert.match(chat.replies[0],/No puedo crear ni editar imágenes/);
+ assert.equal(calls,0);assert.equal(chat.socketCalls.length,0);
 });

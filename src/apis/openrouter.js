@@ -1,5 +1,5 @@
 // API OPENROUTER
-// - Se usa como respaldo si Groq o Pollinations fallan.
+// - Se usa como respaldo si Groq falla.
 // - Tiene fallback de modelos para evitar slugs no disponibles.
 // - La clave se configura únicamente en src/configuracion.js.
 

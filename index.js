@@ -24,7 +24,6 @@ const { createAdminGroup }=require('./services/admin-group');
 const { parseLabel }=require('./services/owner-labels');
 const { createContactNames }=require('./services/contact-names');
 const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./services/health');
-const { imageRequest } = require('./services/image-generation');
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
@@ -417,7 +416,7 @@ async function handleMessage(message, session, live = false) {
   const contactRequest=fromMe&&selfChat&&!!parseContactIntent(body);
   const ownerManualAction=assistantOwner&&['recall','edit','reaction'].includes(selfAction?.type)&&(selfChat||isNexusQuote(message,session.sock,chatId));
   let manualInvocation = !isGroup && (ownerManualAction||/^@nexus(?:\s|[,:]|$)/i.test(body)||contactConfirm||contactRequest||(selfChat&&assistantOwner&&identityAsk));
-  const ownerInvocation = fromMe && !isGroup && (contactConfirm||contactRequest||(selfChat&&identityAsk)||(selfChat && (!!imageRequest(body)||!!parseAction(body)||!!parseWebSearch(body)||isReminderRequest(body))) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
+  const ownerInvocation = fromMe && !isGroup && (contactConfirm||contactRequest||(selfChat&&identityAsk)||(selfChat && (!!parseAction(body)||!!parseWebSearch(body)||isReminderRequest(body))) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
   // Encolar antes de las consultas de red, para preservar la hora real de llegada.
   if (!plugin && !body.startsWith('#') && (!fromMe || ownerInvocation)) plugin=assistantPlugin;
   if (!plugin || !firstTime(message, session.handledIds,plugin===assistantPlugin?limitId(message.key,senderId):undefined)) return;

@@ -5,7 +5,6 @@ const {
 } = require('../services/firebase');
 const { respond, hasMedia, describeStoredMedia } = require('../services/nwa-chatbot');
 const { sendVoiceReply } = require('../services/voice');
-const { imageRequest, sendGeneratedImage } = require('../services/image-generation');
 const { isReminderRequest }=require('../services/reminders');
 const { parseContactIntent,handleContactApproval,requestContactFromPeer,handleCountryCorrection }=require('../services/contact-approval');
 const { parseAction,executeAction,maybeReact }=require('../services/chat-actions');
@@ -51,7 +50,6 @@ function help() {
     '› `#actividad` / `#quien` — Consultar la última actividad o identidad del propietario.',
     '› `#recado <mensaje>` — Enviar un recado al propietario.',
     '› `#medios` — Consultar metadatos de los últimos archivos de este chat.',
-    '› “Genera una imagen de…” — Crear una imagen real con lenguaje natural.',
     '› `#voz on` / `#voz off` — Solo voz / volver a solo texto (global; solo owner).',
   ].join('\n');
 }
@@ -146,6 +144,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     if(!liveAction&&(parseContactIntent(prompt)||isReminderRequest(prompt)||parseAction(prompt)))return;
     if(liveAction&&message.key.fromMe&&await handleContactApproval({message,text:prompt,sock,chatId,owner,reply,registerSent,canSend:async jid=>!await isChatMuted(jid)}))return;
     if(stickerHelpRequested(prompt))return reply(stickerHelp);
+    if(/\b(?:crea(?:r|me|s)?|crees|haz(?:me)?|hagas|hacer(?:me)?|genera(?:r|s|me)?|generes|realiza(?:r|s)?|realices|dibuja(?:r|me)?|edita(?:r)?|modifica(?:r)?)\b[^\n]{0,60}\b(?:imagen(?:es)?|foto(?:s)?|dibujo(?:s)?|ilustraci[oó]n)\b/iu.test(prompt))return reply('No puedo crear ni editar imágenes. Sí puedo analizar las imágenes que me envíes.');
     if(liveAction&&typeof handleCountryCorrection==='function'&&await handleCountryCorrection({message,text:prompt,chatId,sock,resolveOwnerDestination,registerSent,reply,canRecall}))return;
     const action=parseAction(prompt);
     if(action){
@@ -166,9 +165,6 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
       await sendVoiceReply(sock,message,answer,{onSent:registerSent});
       return;
     }
-    const generate = !media ? imageRequest(prompt) : null;
-    if (generate&&!liveAction)return;
-    if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply,{manualInvocation,onSent:registerSent});
     const speakerName=cleanName(message.key.fromMe?sock?.user?.name:lookupSavedName(senderId,message.key.remoteJidAlt,message.key.participantAlt,message.key.senderPn)||message.pushName);
     const identity=recognizeOwnerRequest?.(cmd==='#quien'?body:prompt,message,sock,speakerName);
     const ownerAnswer = identity ?? (cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId),onSent:registerSent,resolveOwnerDestination,allowRelay:liveAction,lookupSavedName}) : null);

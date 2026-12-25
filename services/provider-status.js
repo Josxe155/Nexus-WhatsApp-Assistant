@@ -2,8 +2,6 @@
 // Comprobaciones de catálogo y autenticación, nunca peticiones de inferencia.
 // No se registran claves, respuestas completas ni contenido de conversaciones.
 const config = require('../config');
-const path=require('node:path');
-const {pathToFileURL}=require('node:url');
 const clean = value => typeof value === 'string' && !value.includes('PEGA_AQUI') ? value.trim() : '';
 async function checkProviders(logger=console, request=fetch) {
   const groqModel = process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-20b';
@@ -25,6 +23,5 @@ async function checkProviders(logger=console, request=fetch) {
       else logger.warn(tag+'modelo o acceso no confirmado.');
     }catch(_){logger.warn(tag+'no se pudo comprobar conexión.');}
   }));
-  try { const {diagnosticoPollinations}=await import(pathToFileURL(path.resolve(__dirname,'../src/apis/pollinations-free.js')).href); await diagnosticoPollinations(logger); }catch(_){logger.warn('[IA] Pollinations: diagnóstico no disponible.');}
 }
 module.exports={checkProviders};

@@ -25,7 +25,6 @@ import { iniciarMonitorRecordatorios, guardarRecordatorio, ayudaRecordatorio } f
 import { agregarChatBlacklist, quitarChatBlacklist, chatEstaSilenciado } from './blacklist-dinamica.js';
 import { construirContextoWebSiHaceFalta } from './busqueda-web.js';
 import { manejarAccionEspecial, usuarioQuiereHablarConOwner, respuestaOwnerNoDisponible } from './acciones-whatsapp.js';
-import { manejarSolicitudMedia, textoAyudaMedia } from './generacion-media.js';
 import {
   registrarUsuario,
   guardarEstadoChatFirebase,
@@ -248,9 +247,6 @@ function textoHelp() {
     '• `Nexus [pregunta]` — invocar la IA desde tu propio WhatsApp\n\n' +
     '👥 *Usuarios*\n' +
     '• `.recordatorio texto | hora` — crear recordatorio ⏰\n' +
-    '• `.media` — ayuda para imágenes, stickers, GIFs y video 🎨\n' +
-    '• `.imagen prompt` — generar imagen 🖼️\n' +
-    '• `.sticker prompt` — generar sticker ✨\n' +
     '• `.nexus` — ver ficha/registro de funciones Nexus\n' +
     '• `.help` — ver esta ayuda'
   );
@@ -265,11 +261,10 @@ function textoRegistroNexus() {
     '🧠 *Registro Nexus AI*\n\n' +
     `• IA: ${estado.iaActiva ? 'activa ✅' : 'apagada ❌'}\n` +
     `• APIs texto/visión: ${proveedores || 'sin datos'}\n` +
-    `• Multimedia: ${CONFIG.generacionMedia?.activada ? 'activa 🎨' : 'apagada'} (${CONFIG.generacionMedia?.proveedorPrincipal || 'sin proveedor'})\n` +
     `• TTS: ${CONFIG.tts.activado ? `activo 🔊 máx. ${CONFIG.tts.maxDuracionSegundos || 60}s` : 'apagado'}\n` +
     `• Recordatorios: ${CONFIG.firebase.recordatorios?.activados ? 'activos ⏰' : 'apagados'} ${CONFIG.firebase.recordatorios?.usarRespaldoLocal !== false ? '+ respaldo local ✅' : ''}\n` +
     `• Contexto: ${CONFIG.contexto?.detectarCambioTema ? 'detecta cambios de tema ✅' : 'normal'}\n\n` +
-    'Funciones: chat normal, memoria por chat, Pollinations Vision para imagen/video/sticker/GIF, documentos por Pollinations, web contextual, stickers/imágenes, encuestas, contactos permitidos, eventos y comandos owner. 🚀'
+    'Funciones: chat normal, memoria por chat, Gemini Vision para imagen/video/sticker/GIF y documentos, web contextual, encuestas, contactos permitidos, eventos y comandos owner. 🚀'
   );
 }
 
@@ -286,8 +281,7 @@ async function manejarComando(jid, msg, texto) {
     silenciar,
     activarChat,
     recordatorio: comandoRecordatorio,
-    registro,
-    media
+    registro
   } = CONFIG.comandos;
 
   if (limpio === ayuda) {
@@ -297,11 +291,6 @@ async function manejarComando(jid, msg, texto) {
 
   if (limpio === registro) {
     await enviarTexto(jid, textoRegistroNexus(), msg);
-    return true;
-  }
-
-  if (limpio === media) {
-    await enviarTexto(jid, textoAyudaMedia(), msg);
     return true;
   }
 
@@ -378,7 +367,6 @@ async function manejarComando(jid, msg, texto) {
         `Auto tokens: ${estado.apagadaAutomaticamentePorTokens ? 'sí' : 'no'}\n` +
         `APIs: ${proveedores || 'sin datos'}\n` +
         `Última API: ${estado.estadisticas.ultimaApi || 'ninguna'}\n` +
-        `Multimedia: ${CONFIG.generacionMedia?.activada ? 'activa 🎨' : 'apagada'} (${CONFIG.generacionMedia?.proveedorPrincipal || 'sin proveedor'})\n` +
         `TTS: ${CONFIG.tts.activado ? `activo 🔊 máx. ${CONFIG.tts.maxDuracionSegundos || 60}s` : 'apagado'}\n` +
         `Recordatorios: ${CONFIG.firebase.recordatorios?.activados ? 'activos ⏰' : 'apagados'}\n` +
         `Chats silenciados: ${(estado.blacklistDinamica || []).length}`
@@ -581,12 +569,6 @@ async function procesarMensaje(msg) {
       await pausarEscritura(jid);
       await guardarMensajeMemoria(jid, 'usuario', contenido.texto, { tipoEvento: 'solicitud_owner' });
       await guardarMensajeMemoria(jid, 'nexus', respuestaAusencia, { tipoRespuesta: 'owner_no_disponible' });
-      await sumarEstadistica('respondidos');
-      return;
-    }
-
-    if (contenido.texto && await manejarSolicitudMedia(sock, jid, msg, contenido.texto)) {
-      await guardarMensajeMemoria(jid, 'usuario', contenido.texto, { tipoEvento: 'generacion_media' });
       await sumarEstadistica('respondidos');
       return;
     }

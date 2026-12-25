@@ -16,8 +16,7 @@ export const CONFIG = {
   // Las claves se proporcionan en el entorno o en config.js privado.
   apiKeys: {
     groq: process.env.GROQ_API_KEY || '',
-    openrouter: process.env.OPENROUTER_API_KEY || '',
-    pollinations: process.env.POLLINATIONS_API_KEY || ''
+    openrouter: process.env.OPENROUTER_API_KEY || ''
   },
 
   // =====================================================
@@ -92,12 +91,7 @@ export const CONFIG = {
     silenciar: '.mute',
     activarChat: '.unmute',
     recordatorio: '.recordatorio',
-    registro: '.nexus',
-    media: '.media',
-    imagen: '.imagen',
-    sticker: '.sticker',
-    gif: '.gif',
-    video: '.video'
+    registro: '.nexus'
   },
 
   // Prefijo para llamar a Nexus en chats privados o grupos.
@@ -154,7 +148,7 @@ export const CONFIG = {
   },
 
   // TTS: texto a voz.
-  // No usa tokens de Groq/Pollinations/OpenRouter.
+  // No usa tokens de Groq/Gemini/OpenRouter.
   // Para que WhatsApp reproduzca bien una nota de voz, Nexus convierte MP3 a OGG/OPUS.
   // Si la conversión falla, manda MP3 como audio normal. Si todo falla, deja solo texto.
   tts: {
@@ -224,36 +218,6 @@ export const CONFIG = {
     fotoPerfil: false
   },
 
-  // Generación multimedia con Pollinations para stickers/imágenes/GIF/video.
-  // Pollinations es la opción primaria porque expone endpoints simples de imagen
-  // y capacidades de audio/video con límites/keys según disponibilidad del servicio.
-  generacionMedia: {
-    activada: true,
-    proveedorPrincipal: 'pollinations',
-    timeoutMs: 90 * 1000,
-    maxCaracteresPrompt: 600,
-    pollinationsApiKey: process.env.POLLINATIONS_API_KEY || '',
-    modelos: {
-      imagen: 'flux',
-      video: 'seedance'
-    },
-    imagen: {
-      width: 1024,
-      height: 1024,
-      sinLogo: true,
-      enhance: true
-    },
-    sticker: {
-      width: 768,
-      height: 768,
-      estilo: 'sticker de WhatsApp, fondo transparente si es posible, personaje expresivo, bordes limpios'
-    },
-    video: {
-      experimental: false,
-      timeoutMs: 180 * 1000
-    }
-  },
-
   // Multimedia entrante que Nexus puede analizar. No autoriza envío de archivos.
   // La visión admite imágenes, videos, GIFs y stickers cuando el formato/tamaño lo permite.
   multimediaEntrante: {
@@ -303,21 +267,15 @@ export const CONFIG = {
 
   // Prompt principal de la IA.
   // Personalidad pública, personalizable por variables de entorno.
-  promptIA: process.env.NWA_SYSTEM_PROMPT || 'Eres Nexus Assistant. Responde de forma clara, respetuosa y útil. Respeta la privacidad y no actúes en nombre del propietario sin autorización.',
+  promptIA: process.env.NWA_SYSTEM_PROMPT || 'Eres Nexus Assistant. Responde de forma clara, respetuosa y útil. Respeta la privacidad y no actúes en nombre del propietario sin autorización. No puedes crear ni editar imágenes; solo analizarlas.',
 
   mensajeErrorIA: '❌ Nexus AI tuvo un error procesando tu mensaje. Intenta de nuevo más tarde.',
 
   // Modelos actualizados.
-  // Groq: texto principal. Pollinations: documentos, visión y multimedia. OpenRouter: respaldo textual.
+  // Groq: texto principal. Gemini: visión y documentos. OpenRouter: respaldo gratuito.
   modelos: {
     groqTexto: 'llama-3.3-70b-versatile',
     groqAudio: 'whisper-large-v3-turbo',
-
-    // Pollinations para texto auxiliar, documentos y visión.
-    pollinationsTexto: 'openai',
-    pollinationsVision: 'openai',
-    pollinationsImagen: 'flux',
-    pollinationsVideo: 'seedance',
 
     openrouterTexto: 'openrouter/free',
     openrouterRespaldo: [
@@ -330,7 +288,7 @@ export const CONFIG = {
     ]
   },
 
-  ordenApis: ['Groq texto', 'Pollinations documentos/visión/multimedia', 'OpenRouter respaldo'],
+  ordenApis: ['Groq texto', 'Gemini documentos/visión', 'OpenRouter respaldo'],
   esperaAntesDeResponderMs: 700,
   guardarUltimosChats: 80
 };
@@ -343,5 +301,4 @@ const __require = __createRequire(import.meta.url);
 const __baseConfig = __require('../config.js');
 CONFIG.apiKeys.groq = process.env.GROQ_API_KEY || __baseConfig.GROQ_API_KEY || CONFIG.apiKeys.groq;
 CONFIG.apiKeys.openrouter = process.env.OPENROUTER_API_KEY || __baseConfig.OPENROUTER_API_KEY || CONFIG.apiKeys.openrouter;
-CONFIG.apiKeys.pollinations = process.env.POLLINATIONS_API_KEY || CONFIG.apiKeys.pollinations;
 CONFIG.firebase.activado = false; // La instancia Firebase del proyecto base ya está activa.

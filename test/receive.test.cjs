@@ -100,7 +100,6 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './services/owner-labels': {parseLabel:()=>null},
     './services/contact-names': {createContactNames:()=>({observe:noop,lookup:()=>null})},
     './services/admin-group': {createAdminGroup:()=>({attach:noop,isSelf:()=>false,authorized:async()=>false,destination:async()=>null,configured:async()=>null,register:async()=>false})},
-    './services/image-generation': {imageRequest:text=>/^genera una imagen/i.test(text)?{}:null},
     './services/chat-actions': {parseAction:()=>null},
     './services/contact-approval': {parseContactIntent:()=>null,isContactConfirmation:()=>false},
     './services/web-search': {parseWebSearch:()=>null},
@@ -119,7 +118,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './plugins/menu': { command: '#menu', aliases: ['#ayuda'], handler: plugin.handler },
     './plugins/assistant': {
       command: '#chat',
-      aliases: ['#ai', '#vision', '#on', '#off', '#mute', '#unmute', '#estado', '#imagen'],
+      aliases: ['#ai', '#vision', '#on', '#off', '#mute', '#unmute', '#estado'],
       handler: assistantHandler || (msg => aiHandled.push(msg.key.id)),
     },
   };

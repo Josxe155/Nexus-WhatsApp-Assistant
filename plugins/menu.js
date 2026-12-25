@@ -25,8 +25,6 @@ const USER_MENU = [
   '   Consulta manual, incluso con el modo automático apagado.',
   '› *#chat <mensaje>* · *#ayuda*',
   '   Conversación y herramientas de IA.',
-  '› “Genera una imagen de…”',
-  '   Crear una imagen gratuita, sin hashtag.',
   '› *#estado* · *#voz* · *#privacidad*',
   '   Consultar modo activo, memoria y silencio.',
   '› *#actividad* · *#quien* · *#recado*',

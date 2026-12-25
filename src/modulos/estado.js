@@ -13,7 +13,6 @@ const archivoEstado = path.resolve('src/data/estado.json');
 
 const proveedoresBase = {
   groq: { disponible: true, sinTokens: false, ultimoError: null, revisadoEn: null },
-  pollinations: { disponible: true, sinTokens: false, ultimoError: null, revisadoEn: null },
   openrouter: { disponible: true, sinTokens: false, ultimoError: null, revisadoEn: null }
 };
 
@@ -49,7 +48,8 @@ function mezclarEstado(base, guardado) {
     ),
     estadisticas: {
       ...base.estadisticas,
-      ...(guardado?.estadisticas || {})
+      ...(guardado?.estadisticas || {}),
+      ultimaApi: /^(?:groq|gemini|openrouter|vision-fallo)-/.test(guardado?.estadisticas?.ultimaApi || '') ? guardado.estadisticas.ultimaApi : null
     }
   };
 }
@@ -57,7 +57,12 @@ function mezclarEstado(base, guardado) {
 async function leerEstado() {
   try {
     const raw = await fs.readFile(archivoEstado, 'utf8');
-    return mezclarEstado(estadoBase, JSON.parse(raw));
+    const parsed=JSON.parse(raw);
+    const merged=mezclarEstado(estadoBase,parsed);
+    if(Object.keys(parsed.proveedores||{}).some(p=>!Object.hasOwn(proveedoresBase,p))||parsed.estadisticas?.ultimaApi!==merged.estadisticas.ultimaApi){
+      try{const temp=archivoEstado+'.tmp';await fs.writeFile(temp,JSON.stringify(merged,null,2),{mode:0o600});await fs.rename(temp,archivoEstado);}catch{}
+    }
+    return merged;
   } catch {
     try { await fs.mkdir(path.dirname(archivoEstado), { recursive: true });
       await fs.writeFile(archivoEstado, JSON.stringify(estadoBase, null, 2), {mode:0o600});
