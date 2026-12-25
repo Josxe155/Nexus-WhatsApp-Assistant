@@ -6,10 +6,11 @@ const {
 const { respond, hasMedia } = require('../services/nwa-chatbot');
 const { sendVoiceReply } = require('../services/voice');
 const { imageRequest, sendGeneratedImage } = require('../services/image-generation');
+const { handleOwnerRequest } = require('../services/owner-messenger');
 const { updateAssistantProfileStatus } = require('../utils/profileStatus');
 
 const command = '#chat';
-const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#imagen'];
+const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#imagen', '#actividad', '#recado', '#quien'];
 
 function senderIdOf(message) {
   return String(message.key.participant || message.key.remoteJid || '').replace(/:\d+@/, '@');
@@ -26,6 +27,8 @@ function help() {
     '› `#on` / `#off` — Solo texto / apagar la IA global.',
     '› `#mute` / `#unmute` — Silenciar o habilitar este chat (solo owner).',
     '› `#estado` — Consultar el estado del bot.',
+    '› `#actividad` / `#quien` — Consultar la última actividad o identidad del propietario.',
+    '› `#recado <mensaje>` — Enviar un recado al propietario.',
     '› `#imagen <descripción>` — Generar una imagen real en privado.',
     '› `#voz on` / `#voz off` — Solo voz / volver a solo texto (global; solo owner).',
   ].join('\n');
@@ -82,7 +85,8 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     if (!await isChatbotEnabled()) return;
     const generate = !media ? imageRequest(cmd === '#imagen' ? body : prompt) : null;
     if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply);
-    const answer = await respond(chatId, senderId, message, sock, prompt, batchMessages);
+    const ownerAnswer = !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>await isChatbotEnabled()&&!await isChatMuted(chatId)}) : null;
+    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages);
     if (answer) {
       const mode = await getChatbotMode();
       if (mode === 'voice') {

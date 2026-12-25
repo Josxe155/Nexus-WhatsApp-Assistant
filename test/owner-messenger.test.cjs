@@ -1,0 +1,45 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const profile={name:'Persona Ejemplo',display:'Ejemplo',aliases:['Ejemplo','Persona'],timeZone:'America/Guayaquil'};
+function fixture(){
+ const recorded=[],sent=[];
+ const module={exports:{}};
+ const run=vm.compileFunction(fs.readFileSync(path.join(__dirname,'../services/owner-messenger.js'),'utf8'),['require','module','__dirname']);
+ run(id=>id==='node:fs'?{readFileSync:()=>JSON.stringify(profile)}:id==='./firebase'?{getOwnerActivity:async()=>Date.UTC(2027,0,1,20),recordOwnerActivity:async x=>recorded.push(x)}:require(id),module,__dirname);
+ const sock={user:{id:'100:1@s.whatsapp.net'},sendMessage:async(jid,content)=>sent.push({jid,content})};
+ const req=(text,chat='200@s.whatsapp.net',extra={})=>module.exports.handleOwnerRequest({chatId:chat,senderId:chat,message:{key:{id:'id-'+text}},sock,text,...extra});
+ return {...module.exports,recorded,sent,req};
+}
+test('actividad real formateada y recado explícito solo al chat propio',async()=>{
+ const f=fixture();
+ assert.match(await f.req('Hola, has visto a Ejemplo?'),/2027/);
+ assert.match(await f.req('sí, quiero que le digas que lave los platos'),/Le envié/);
+ assert.equal(f.sent.length,1);
+ assert.equal(f.sent[0].jid,'100@s.whatsapp.net');
+ assert.match(f.sent[0].content.text,/lave los platos/);
+ assert.ok(!f.sent[0].content.text.includes('has visto'));
+});
+test('no envía frases sin contexto ni mensajes de grupos, identidad y estado sin enviar recados',async()=>{
+ const f=fixture();
+ assert.equal(await f.req('dile que lave los platos'),null);
+ assert.equal(await f.req('#recado prueba','test@g.us'),null);
+ assert.match(await f.req('#quien'),/Persona Ejemplo/);
+ await f.req('#actividad');
+ assert.equal(await f.req('hola, cómo estás'),null);
+ assert.equal(f.sent.length,0);
+});
+test('recado explícito respeta apagado y evita duplicados',async()=>{
+ const f=fixture();
+ assert.equal(await f.req('#recado prueba','200@s.whatsapp.net',{enabled:async()=>false}),null);
+ await f.req('#recado prueba'); await f.req('#recado prueba');
+ assert.equal(f.sent.length,1);
+});
+test('actividad solo registra mensajes propios en chats privados y fecha válida',async()=>{
+ const f=fixture();const t=Math.floor(Date.now()/1000);
+ for(const [fromMe,jid] of [[true,'200@s.whatsapp.net'],[false,'200@s.whatsapp.net'],[true,'200@g.us']])await f.observeOwner({key:{fromMe,remoteJid:jid},message:{conversation:'contenido no almacenado'},messageTimestamp:t});
+ assert.deepEqual(f.recorded,[t*1000]);
+});

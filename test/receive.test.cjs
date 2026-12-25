@@ -96,6 +96,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './utils/profileStatus': { updateAssistantProfileStatus: async () => true },
     './utils/soundSticker': { rememberSoundSticker: noop },
     './utils/tempCleaner': { startTempCleaner: noop },
+    './services/owner-messenger': { observeOwner: async () => {} },
     './services/nwa-chatbot': { hasMedia: () => false },
     './services/provider-status': { checkProviders: async () => {} },
     './services/firebase': {

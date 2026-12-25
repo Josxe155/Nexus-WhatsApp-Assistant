@@ -14,6 +14,7 @@ const { checkRateLimit, shouldNotifyLimit, rateLimitMessage, HEAVY_COMMANDS, STI
 const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
 const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
+const { observeOwner } = require('./services/owner-messenger');
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
@@ -230,13 +231,16 @@ function describeCommand(message, body, isGroup, sourceSock) {
   return `En ${where}: ${text}`;
 }
 
-async function handleMessage(message, session) {
+async function handleMessage(message, session, live = false) {
   if (!message?.message) return;
   const fromMe = !!message.key.fromMe;
   if (fromMe && sentIds.has(message.key.id)) return;
   const chatId = message.key.remoteJid;
   if (!chatId || chatId === 'status@broadcast' || chatId.endsWith('@newsletter')) return;
 
+  if (live && fromMe && chatId !== 'status@broadcast' && !chatId.endsWith('@g.us')) {
+    try { await observeOwner(message); } catch { logger.warn('No se pudo guardar la última actividad del propietario.'); }
+  }
   let body = getMessageContent(message);
   if (!body && !hasAssistantMedia(message)) return;
   const cmd = body ? body.split(/\s+/, 1)[0].toLowerCase() : '';
@@ -372,7 +376,7 @@ function handleCommandBatch(messages, session, since) {
   for (const message of messages || []) {
     if (session !== activeSession) break;
     if (since !== undefined && !isRecent(message, since)) continue;
-    jobs.push(handleMessage(message, session).catch((e) => {
+    jobs.push(handleMessage(message, session, since === undefined).catch((e) => {
       logger.error(`Error procesando mensaje: ${e.message}`);
     }));
   }

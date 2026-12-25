@@ -1,0 +1,101 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { getOwnerActivity, recordOwnerActivity } = require('./firebase');
+const PROFILE = path.join(__dirname, '../config/owner-profile.local.json');
+const pending = new Map();
+const recent = new Map();
+const TTL = 5 * 60_000;
+function bounded(map,key,value) {
+  map.delete(key); map.set(key,value);
+  while(map.size>256) map.delete(map.keys().next().value);
+}
+function loadProfile() {
+  try {
+    const p = JSON.parse(fs.readFileSync(PROFILE,'utf8'));
+    if (typeof p.name !== 'string' || !p.name.trim()) return null;
+    return {name:p.name.trim(), aliases:[p.name,...(Array.isArray(p.aliases)?p.aliases:[])].filter(x=>typeof x==='string'&&x.trim()), display:p.display||p.name.split(' ')[0], timeZone:p.timeZone||'America/Guayaquil'};
+  } catch {return null;}
+}
+const normalize = value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+const privateJid = jid => typeof jid==='string' && /^(?:\d+)(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(jid);
+function selfJid(sock) {
+  const jid=sock?.user?.id;
+  return privateJid(jid)?jid.replace(/:\d+@/,'@'):null;
+}
+function messageTimestamp(message) {
+  const raw=Number(message?.messageTimestamp?.toNumber?.()??message?.messageTimestamp);
+  const ms=raw>1e12?raw:raw*1000;
+  return Number.isFinite(ms)&&ms>0&&ms<=Date.now()+60_000?Math.min(ms,Date.now()):null;
+}
+async function observeOwner(message) {
+  if (!message?.key?.fromMe || !privateJid(message.key.remoteJid) || !message.message) return;
+  const timestamp=messageTimestamp(message);
+  if(timestamp) await recordOwnerActivity(timestamp);
+}
+function formatActivity(ms,zone) {
+  if(!Number.isFinite(ms)||ms<=0)return null;
+  return new Intl.DateTimeFormat('es-EC',{dateStyle:'full',timeStyle:'short',timeZone:zone}).format(new Date(ms));
+}
+function hasAlias(text,profile) {
+  const t=normalize(text);
+  return profile.aliases.some(alias=>t.includes(normalize(alias)));
+}
+function classify(text,profile,waiting) {
+  const raw=String(text||'').trim();
+  if(!raw)return null;
+  const t=normalize(raw);
+  const explicit=raw.match(/^\s*#recado(?:\s+([\s\S]*))?$/i);
+  if(explicit)return {kind:'relay', text:(explicit[1]||'').trim()};
+  const direct=raw.match(/(?:^|[\s,;])(?:d[ií]le(?:\s+a\s+[^,;]+?)?\s+que|(?:quiero\s+que\s+)?le\s+digas\s+que|(?:m[aá]ndale|env[ií]ale|p[aá]sale|av[ií]sale|recu[eé]rdale)\s+(?:que\s+)?|(?:dile|av[ií]sale|recu[eé]rdale)\s*:)\s*([\s\S]+)$/i);
+  if(direct&&(waiting||hasAlias(t,profile))) return {kind:'relay',text:direct[1].trim()};
+  if(/^#actividad(?:\s|$)/.test(t)||hasAlias(t,profile)&&/\b(visto|activo|activa|actividad|conectado|conectada|donde|cuando|esta|sabes|disponible|hablar|encontrar)\b/.test(t)) return {kind:'activity'};
+  if(/^#quien(?:\s|$)/.test(t)||(/\b(quien|nombre)\b/.test(t)&&(/\b(owner|propietario|dueno|creador)\b/.test(t)||hasAlias(t,profile)))) return {kind:'identity'};
+  if(waiting&&/^(?:no|no gracias|cancelar|olvidalo|nada)[.! ]*$/.test(t))return {kind:'cancel'};
+  if(waiting&&/^(?:si|claro|vale|ok|de acuerdo)[.! ]*$/.test(t))return {kind:'ask'};
+  return null;
+}
+async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,now=Date.now()}) {
+  const profile=loadProfile();
+  if(!profile||!privateJid(chatId))return null;
+  const self=selfJid(sock);
+  const key=String(chatId);
+  const waiting=(pending.get(key)||0)>now;
+  const decision=classify(text,profile,waiting);
+  if(!decision)return null;
+  if(decision.kind==='identity') return 'Soy Nexus, el asistente de '+profile.name+'.';
+  if(decision.kind==='activity'){
+    let ms=null;
+    try{ms=await getOwnerActivity();}catch{}
+    bounded(pending,key,now+TTL);
+    const when=formatActivity(ms,profile.timeZone);
+    return (when?profile.display+' envió su último mensaje registrado el '+when+' (hora de Ecuador).':'Todavía no tengo una hora de actividad registrada de '+profile.display+'.')+' No puedo confirmar si está conectado ahora. Si quieres, puedes dejarle un recado; se lo enviaré a su chat privado.';
+  }
+  if(decision.kind==='cancel'){pending.delete(key);return 'De acuerdo, no enviaré ningún recado.';}
+  if(decision.kind==='ask'||!decision.text){bounded(pending,key,now+TTL);return 'Escribe “dile que…” seguido del recado que deseas enviar a '+profile.display+'.';}
+  if(!self||message?.key?.fromMe||chatId.replace(/:\d+@/,'@')===self)return 'Este comando está destinado a quienes quieran dejar un recado al propietario.';
+  // No se envía al propietario contenido implícito ni el historial: únicamente el texto pedido.
+  const value=decision.text.trim();
+  if(value.length>2500)return 'El recado es demasiado largo. Envíalo en hasta 2500 caracteres.';
+  if(!value)return 'Escribe el texto de tu recado.';
+  const id=message?.key?.id;
+  const eventKey=id?key+':'+id:null;
+  if(eventKey&&recent.has(eventKey))return 'Ese recado ya fue procesado.';
+  const last=recent.get(key)||0;
+  if(now-last<60_000)return 'Espera un minuto antes de enviar otro recado.';
+  if(!await enabled())return null;
+  // Reservar antes del await para evitar duplicados concurrentes.
+  bounded(recent,key,now);
+  if(eventKey)bounded(recent,eventKey,now);
+  try {
+    const sender=String(senderId||chatId).replace(/:\d+@/,'@');
+    const who=privateJid(sender)?sender:'contacto privado';
+    await sock.sendMessage(self,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
+    pending.delete(key);
+    return 'Le envié tu recado a '+profile.display+'. Podrá verlo cuando abra su WhatsApp.';
+  }catch{
+    recent.delete(key);if(eventKey)recent.delete(eventKey);
+    return 'No pude entregar tu recado. Intenta más tarde.';
+  }
+}
+module.exports={observeOwner,handleOwnerRequest,classify,formatActivity,selfJid,messageTimestamp};

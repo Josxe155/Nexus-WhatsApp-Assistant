@@ -35,3 +35,5 @@ firebase-service-account*.json
 *.p12
 *.pfx
 credentials*.json
+
+/config/owner-profile.local.json

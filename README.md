@@ -94,3 +94,15 @@ Los mensajes automáticos privados de un mismo chat/remitente se agrupan durante
 El código original de Nexus se publica bajo la [Licencia Nexus](LICENSE), con derechos reservados. El código de BotStickers conserva su [licencia MIT](LICENSE-BotStickers). Consulta los [avisos de terceros](NOTICE.md).
 
 No es un servicio oficial de WhatsApp ni de Meta.
+
+### Actividad y recados del propietario
+
+En privados y con la IA activa, `#actividad` consulta la última actividad registrada,
+`#quien` identifica al propietario y `#recado <texto>` le envía un mensaje mediante
+el chat consigo mismo. También reconoce preguntas y peticiones naturales de recados.
+No rastrea presencia en tiempo real, no lee grupos y no reenvía historial ni mensajes
+sin una petición explícita. La fecha registrada corresponde a mensajes manuales
+nuevos del propietario mientras el bot está conectado, no a respuestas del bot.
+El perfil se configura únicamente en el servidor mediante
+`config/owner-profile.local.json` (ignorado por Git), con los campos
+`name`, `aliases`, `display` y `timeZone`; no se deben publicar datos personales.

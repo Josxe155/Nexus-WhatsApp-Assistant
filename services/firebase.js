@@ -131,7 +131,20 @@ async function setChatbotSetting(chatId, key, value) {
   await rtdb.ref(`nexus/chatbot/settings/${safeKey(chatId)}/${key}`).set(value);
 }
 
+async function recordOwnerActivity(timestamp) {
+  requireReady();
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return;
+  await rtdb.ref('nexus/ownerActivity/lastMessageAt').transaction(current =>
+    Math.max(Number(current) || 0, timestamp));
+}
+async function getOwnerActivity() {
+  requireReady();
+  const snap = await rtdb.ref('nexus/ownerActivity/lastMessageAt').get();
+  return Number(snap.val()) || null;
+}
+
 module.exports = {
+  recordOwnerActivity, getOwnerActivity,
   initializeFirebase, isChatMuted, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory, clearHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
