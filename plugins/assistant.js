@@ -77,7 +77,7 @@ function help(owner=false) {
   return lines.join('\n');
 }
 
-async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false,mentionInvocation=false,selfChat=false,liveAction=true,reminderService,canRecall=()=>false,registerSent=()=>{},notifyOwner=async()=>false,onTolerance=async()=>{},resolveOwnerDestination=null,lookupSavedName=()=>null}={}) {
+async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false,mentionInvocation=false,selfChat=false,liveAction=true,reminderService,canRecall=()=>false,registerSent=()=>{},notifyOwner=async()=>false,onTolerance=async()=>{},resolveOwnerDestination=null,lookupSavedName=()=>null,readSyncedContext=()=>[]}={}) {
   if (isGroup || !privateChat(message)) return;
   const chatId = message.key.remoteJid;
   mentionInvocation=mentionInvocation||isNexusMention(body);
@@ -194,7 +194,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     const speakerName=cleanName(message.key.fromMe?sock?.user?.name:lookupSavedName(senderId,message.key.remoteJidAlt,message.key.participantAlt,message.key.senderPn)||message.pushName);
     const identity=recognizeOwnerRequest?.(cmd==='#quien'?body:prompt,message,sock,speakerName);
     const ownerAnswer = identity ?? (cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await blocked(),onSent:registerSent,resolveOwnerDestination,allowRelay:liveAction,lookupSavedName}) : null);
-    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation,mentionInvocation,liveAction,onTolerance,ownerVerified:!!message.key.fromMe&&!!sock?.user?.id,speakerName});
+    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation,mentionInvocation,liveAction,onTolerance,ownerVerified:!!message.key.fromMe&&!!sock?.user?.id,speakerName,readSyncedContext});
     if (answer) {
       if(manualInvocation){if(!await blocked())return reply(answer);return;}
       const mode = await getChatbotMode();

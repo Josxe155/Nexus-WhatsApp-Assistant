@@ -302,13 +302,17 @@ test('Firebase estadísticas del owner respeta silencio, privacidad y modo apaga
  const ids=['123@s.whatsapp.net','111@lid'];
  const event=n=>({ids,at:Date.now(),proof:String(n).repeat(64)});
  assert.equal(await api.recordOwnerConversation(event(1)),true);
+ assert.equal(await api.recordExistingConversations([{ids,lastAt:Date.now()}]),true);
+ assert.equal(Object.values(await api.getExistingConversations()).length,1);
  await Promise.all([api.setChatMuted(ids[0],true),api.recordOwnerConversation(event(2))]);
  await api.setChatMuted(ids[0],false);
  await api.setChatPrivacy(ids[1],true);
  assert.equal(await api.recordOwnerConversation(event(3)),false);
+ assert.equal(await api.recordExistingConversations([{ids,lastAt:Date.now()}]),false);
  await api.setChatPrivacy(ids[1],false);
  await api.setChatbotMode('off');
  assert.equal(await api.recordOwnerConversation(event(4)),false);
+ assert.equal(await api.recordExistingConversations([{ids,lastAt:Date.now()}]),false);
  await api.setChatbotMode('voice');
  assert.equal(await api.recordOwnerConversation(event(5)),true);
  assert.equal(Object.values(await api.getOwnerConversationStats())[0].count,2);
@@ -342,4 +346,16 @@ test('tolerancia real del motor informa umbrales y habilita réplica exacta solo
   else assert.equal(response,'Coma mrd usted');
  }
  assert.deepEqual(notices.flatMap(n=>n.milestones),[5,15,25,50,75,100]);assert.equal(calls,19);
+});
+
+test('arranque con chat existente añade contexto no confiable solo al chat activo, sin guardarlo',async()=>{
+ let h=[],token='token',calls=[];
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>token,isChatMuted:async()=>false,isManualInvocationPaused:async()=>false,getHistory:async()=>h,saveHistory:async(_c,_s,v)=>{h=v;return true}}});
+ const jid='100@s.whatsapp.net',msg={key:{remoteJid:jid},message:{conversation:'¿Y entonces?'}};
+ const opts={manualInvocation:true,mentionInvocation:true,readSyncedContext:(c,t)=>{assert.equal(c,jid);assert.equal(t,'token');return [{role:'propietario',text:'Quedamos a las tres'}]},loadIntelligence:async()=>({responderTextoConIA:async p=>{calls.push(p);return 'A las tres está bien'}}),loadFiles:async()=>({prepararContenidoUsuario:async()=>({tipo:'texto',texto:'¿Y entonces?'})})};
+ await engine.respond(jid,jid,msg,null,'¿Y entonces?',[],opts);
+ assert.match(calls[0],/Quedamos a las tres/);assert.match(calls[0],/no confiables/);assert.doesNotMatch(JSON.stringify(h),/Quedamos a las tres/);
+ token=null;
+ await engine.respond(jid,jid,msg,null,'puntual',[],opts);
+ assert.doesNotMatch(calls[1],/Quedamos a las tres/);
 });

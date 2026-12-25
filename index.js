@@ -15,7 +15,7 @@ const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
 const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
-const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats}=require('./services/owner-conversations');
+const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats,recentChatCandidates,createSyncedContext}=require('./services/owner-conversations');
 const {classifyCallPolicy,createCallPolicy}=require('./services/call-policy');
 const {createSpamProtection}=require('./services/spam-protection');
 const {isNexusMention}=require('./services/invocation');
@@ -32,7 +32,7 @@ const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./ser
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isManualInvocationPaused, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, getCallRejectMode, setCallRejectMode, pauseSpamChats,
+  initializeFirebase, isChatMuted, isManualInvocationPaused, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, getOwnerLabel, recordBotReply, hasBotReplyProof, recordOwnerConversation, getOwnerConversationStats, recordExistingConversations, getExistingConversations, memoryToken, getCallRejectMode, setCallRejectMode, pauseSpamChats,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
@@ -163,7 +163,10 @@ function newCommandSession() {
     handledIds: new Set(),
     assistantBatches: new Map(),
     adminQueue: Promise.resolve(),
+    statsQueue: Promise.resolve(),
     contactNames: createContactNames(),
+    syncedContext:createSyncedContext(),
+    existingSeen:new Map(),
     startedAt: Math.floor(Date.now() / 1000),
   };
 }
@@ -351,8 +354,10 @@ async function handleAdminGroup(message,session,body,live){
   }
   if(stats){
     try{
+      await session.statsQueue.catch(()=>{});
       const rows=await getOwnerConversationStats();
-      await reply(await formatOwnerStats(rows,{lookup:(...ids)=>session.contactNames.lookup(...ids),label:getOwnerLabel,allowed:async ids=>{for(const id of ids)if(await isChatMuted(id))return false;return true;}}));
+      let existingRows={};try{if(typeof getExistingConversations==='function')existingRows=await getExistingConversations();}catch{logger.warn('[Estadísticas] No se pudieron consultar chats existentes.');}
+      await reply(await formatOwnerStats(rows,{existingRows,lookup:(...ids)=>session.contactNames.lookup(...ids),label:getOwnerLabel,allowed:async ids=>{for(const id of ids)if(await isChatMuted(id))return false;return true;}}));
     }catch{await reply('No pude consultar las estadísticas en Firebase.');}
     return true;
   }
@@ -398,7 +403,7 @@ async function handleAdminGroup(message,session,body,live){
   session.adminQueue=operation;
   return operation;
 }
-async function handleMessage(message, session, live = false) {
+async function handleMessage(message, session, live = false, countRecent = false) {
   if (!message?.message) return;
   const fromMe = !!message.key.fromMe;
   if (fromMe && sentIds.has(message.key.id)) return;
@@ -408,13 +413,18 @@ async function handleMessage(message, session, live = false) {
   let body = getMessageContent(message);
   // Una respuesta propia nunca reentra como consulta aunque Baileys entregue el eco antes del ACK.
   if(fromMe && /^\*Nexus\*(?:\s|$)/.test(body))return;
-  if (live && fromMe && chatId !== 'status@broadcast' && !chatId.endsWith('@g.us')) {
+  if ((live||countRecent) && fromMe && chatId !== 'status@broadcast' && !chatId.endsWith('@g.us')) {
     // El registro de actividad nunca debe retrasar la llegada a la cola de IA.
-    void observeOwner(message).catch(()=>logger.warn('No se pudo guardar la última actividad del propietario.'));
+    if(live)void observeOwner(message).catch(()=>logger.warn('No se pudo guardar la última actividad del propietario.'));
     // Estadística explícitamente solicitada por el dueño. Nunca se usa para responder a terceros.
     if(session===activeSession&&session.connected&&getSetting('private')!==false){
       const event=ownerConversationEvent(message,session.sock,{body,media:hasAssistantMedia(message),quotedBot:isNexusQuote(message,session.sock,chatId)});
-      if(event&&typeof recordOwnerConversation==='function')void recordOwnerConversation(event).catch(()=>logger.warn('[Estadísticas] No se pudo registrar una interacción.'));
+      if(event&&typeof recordOwnerConversation==='function'){
+        session.statsQueue=session.statsQueue.catch(()=>{}).then(async()=>{
+          if(session!==activeSession||!session.connected||sentIds.has(message.key.id)||await canRecallStored(chatId,message.key.id))return;
+          await recordOwnerConversation(event);
+        }).catch(()=>logger.warn('[Estadísticas] No se pudo registrar una interacción.'));
+      }
     }
   }
   if(live&&!fromMe&&session===activeSession&&session.connected&&!chatId.endsWith('@g.us')&&typeof pauseSpamChats==='function'){
@@ -433,7 +443,7 @@ async function handleMessage(message, session, live = false) {
     }
   }
   const requestedCallMode=classifyCallPolicy(body);
-  if(live&&fromMe&&!chatId.endsWith('@g.us')&&requestedCallMode&&isNexusMention(body)&&session===activeSession&&session.connected){
+  if((live||(countRecent&&isRecent(message,Math.floor(Date.now()/1000)-30)))&&fromMe&&!chatId.endsWith('@g.us')&&requestedCallMode&&(isNexusMention(body)||/^#(?:llamadas|juego)(?:\s|$)/i.test(body))&&session.sock?.user?.id&&session===activeSession&&session.connected){
     if(!firstTime(message,session.handledIds))return;
     try{
       const dest=await adminGroup.destination(session.sock);
@@ -590,7 +600,7 @@ async function handleMessage(message, session, live = false) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids)}));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids),readSyncedContext:(jid,token)=>session===activeSession?session.syncedContext.read(jid,token):[]}));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {
@@ -620,12 +630,12 @@ function firstTime(message, handledIds,canonicalChat) {
 
 // Los comandos de una tanda corren a la vez. Duplicados y límites se revisan en orden
 // antes del primer await, y ffmpeg tiene su propia cola.
-function handleCommandBatch(messages, session, since) {
+function handleCommandBatch(messages, session, since, countRecent=false) {
   const jobs = [];
   for (const message of messages || []) {
     if (session !== activeSession) break;
     if (since !== undefined && !isRecent(message, since)) continue;
-    jobs.push(handleMessage(message, session, since === undefined).catch((e) => {
+    jobs.push(handleMessage(message, session, since === undefined, countRecent&&isRecent(message,session.startedAt+1)).catch((e) => {
       logger.error(`Error procesando mensaje: ${e.message}`);
     }));
   }
@@ -869,14 +879,32 @@ async function connectToWhatsApp() {
       }
       for (const message of messages) rememberSoundSticker(message);
       if (type === 'notify') return handleCommandBatch(messages, session);
-      if (type === 'append') return handleCommandBatch(messages, session, session.startedAt - STARTUP_GRACE_S);
+      if (type === 'append') return handleCommandBatch(messages, session, session.startedAt - STARTUP_GRACE_S,true);
     });
 
-    currentSock.ev.on('messaging-history.set', ({ messages, contacts, syncType }) => {
+    const observeExisting=(chats=[],messages=[])=>{
+      if(currentSock!==activeSession.sock||getSetting('private')===false)return;
+      const rows=recentChatCandidates(chats,messages,currentSock).filter(row=>{
+        const key=row.ids[0],last=session.existingSeen.get(key);
+        if(last&&Date.now()-last<15*60_000)return false;
+        session.existingSeen.delete(key);session.existingSeen.set(key,Date.now());
+        while(session.existingSeen.size>200)session.existingSeen.delete(session.existingSeen.keys().next().value);
+        return true;
+      });
+      if(rows.length&&typeof recordExistingConversations==='function')void recordExistingConversations(rows).then(ok=>{if(!ok)for(const row of rows)session.existingSeen.delete(row.ids[0]);}).catch(()=>{
+        for(const row of rows)session.existingSeen.delete(row.ids[0]);
+        logger.warn('[Estadísticas] No se confirmaron metadatos de chats existentes.');
+      });
+    };
+    currentSock.ev.on('chats.upsert',chats=>observeExisting(chats));
+    currentSock.ev.on('chats.update',chats=>observeExisting(chats));
+    currentSock.ev.on('messaging-history.set', ({ chats, messages, contacts, syncType }) => {
       if (currentSock !== activeSession.sock) return;
       session.contactNames.observe(contacts);
       const { INITIAL_BOOTSTRAP, RECENT } = proto.HistorySync.HistorySyncType;
       if (syncType !== INITIAL_BOOTSTRAP && syncType !== RECENT) return;
+      observeExisting(chats,messages);
+      if(getSetting('private')!==false&&typeof memoryToken==='function')void session.syncedContext.observe(messages,currentSock,{memoryToken}).catch(()=>logger.warn('[NWA] Contexto reciente de WhatsApp no disponible.'));
       // Baileys puede entregar un mensaje nuevo solo en el historial si coincide con un upsert en el búfer.
       const since = Math.max(session.startedAt, Math.floor(Date.now() / 1000) - STARTUP_GRACE_S);
       return handleCommandBatch(messages, session, since);

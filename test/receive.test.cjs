@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, callPolicyFixture=null } = {}) {
+async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -125,6 +125,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
       isChatbotEnabled: async () => chatbotEnabled,
       recordOwnerConversation:async event=>statsEvents.push(event),
       getOwnerConversationStats:async()=>{statsReads++;return statsRows;},
+      getExistingConversations:async()=>existingRows,
       getOwnerLabel:async()=>null,
     },
     './plugins/voice': { command: '#voz', aliases: ['#tts'], handler: plugin.handler },
@@ -621,4 +622,34 @@ test('avisos de tolerancia solo al grupo administrativo y sin mensajes originale
  assert.equal(bot.sent.length,1);assert.equal(bot.sent[0].jid,group);
  assert.match(bot.sent[0].content.text,/CONTADOR DE TOLERANCIA/);assert.match(bot.sent[0].content.text,/15%/);
  assert.doesNotMatch(bot.sent[0].content.text,/insulto de prueba/);
+});
+
+test('las variantes de silenciar y #llamadas del owner llegan al controlador, no a la IA',async()=>{
+ const group='777@g.us',commands=[],bot=await startBot(noop,{adminGroupJid:group,chatbotEnabled:true,callPolicyFixture:{command:async mode=>{commands.push(mode);return 'modo '+mode},onCalls:async()=>{}}});
+ const m=(id,body,fromMe=true)=>({key:{id,remoteJid:'999@s.whatsapp.net',fromMe},message:{conversation:body},messageTimestamp:Math.floor(Date.now()/1000)});
+ await bot.deliver('notify',m('silence','@nexus silenciar llamadas'));
+ await bot.deliver('notify',m('silence2','@nexus quiero que silencies las llamadas que entren'));
+ await bot.deliver('notify',m('status','#llamadas'));
+ assert.deepEqual(commands,['reject','reject','status']);
+ assert.equal(bot.aiHandled.length,0);assert.ok(bot.sent.every(x=>x.jid===group));
+ await bot.deliver('notify',m('foreign','#llamadas rechazar',false));
+ assert.deepEqual(commands,['reject','reject','status']);
+});
+
+test('el registro muestra chats existentes cuando no hay conteos manuales, no un vacío repetido',async()=>{
+ const group='777@g.us',bot=await startBot(noop,{adminGroupJid:group,existingRows:{a:{ids:[firstChat],lastAt:Date.now()}}});
+ const m={key:{id:'owner-existing',remoteJid:group,fromMe:true},message:{conversation:'#conversaciones'},messageTimestamp:Math.floor(Date.now()/1000)};
+ await bot.deliver('notify',m);
+ assert.match(bot.sent.at(-1).content.text,/chats existentes detectados/);
+ assert.match(bot.sent.at(-1).content.text,/100@s.whatsapp.net/);
+});
+test('un append nuevo de la cuenta vinculada cuenta actividad y controla llamadas sin ejecutar comandos antiguos',async()=>{
+ const group='777@g.us',controls=[],bot=await startBot(noop,{adminGroupJid:group,callPolicyFixture:{command:async mode=>{controls.push(mode);return 'modo '+mode},onCalls:async()=>{}}});
+ const ts=Math.floor(bot.startTime/1000);
+ const m=(id,text,when)=>({key:{id,remoteJid:firstChat,fromMe:true},message:{conversation:text},messageTimestamp:when});
+ await bot.deliver('append',m('oldcall','@nexus silenciar llamadas',ts-10));
+ await bot.deliver('append',m('newmanual','mensaje nuevo',ts+1));
+ await bot.deliver('append',m('newcall','@nexus silenciar llamadas',ts+1));
+ assert.equal(bot.statsEvents.length,1);
+ assert.deepEqual(controls,['reject']);
 });

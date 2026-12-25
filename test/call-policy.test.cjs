@@ -39,3 +39,9 @@ test('si no hay configuración privada válida no se activa ni se rechaza',async
  assert.match(await p.command('reject'),/No activé/);assert.equal(set,0);
  let reject=0;await p.onCalls({rejectCall:async()=>reject++},[offer('safe')]);assert.equal(reject,0);
 });
+
+test('variantes naturales de silenciar llamadas se interceptan y no confunden chats ni preguntas',()=>{
+ for(const text of ['@nexus silenciar llamadas','@nexus quiero que silencies las llamadas que entren','@Nexus, quiero silenciar todas las llamadas','@NEXUS quiero que rechaces cualquier llamada','＠Nexus silenciar llamadas','#llamadas silenciar'])assert.equal(classifyCallPolicy(text),'reject',text);
+ for(const text of ['@nexus quiero que permitas las llamadas que entren','@nexus deja de silenciar las llamadas','#llamadas desilenciar'])assert.equal(classifyCallPolicy(text),'allow',text);
+ for(const text of ['@nexus no silencies las llamadas','@nexus ¿cómo puedo silenciar llamadas?','@nexus silencia el chat','@nexus silencia llamadas de María','cita: silenciar llamadas'])assert.equal(classifyCallPolicy(text),null,text);
+});
