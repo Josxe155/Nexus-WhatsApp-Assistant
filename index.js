@@ -16,7 +16,7 @@ const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
 const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats,recentChatCandidates,createSyncedContext}=require('./services/owner-conversations');
-const {classifyCallPolicy,classifyMessagePolicy,createCallPolicy,callRejectionNotice,isExemptContact}=require('./services/call-policy');
+const {classifyCallPolicy,classifyMessagePolicy,createCallPolicy,callRejectionNotice}=require('./services/call-policy');
 const {createSpamProtection}=require('./services/spam-protection');
 const {isNexusMention}=require('./services/invocation');
 const {toleranceNotice}=require('./services/tolerance');
@@ -329,8 +329,7 @@ async function applyMessagePolicy(action,sock,message,{group=false}={}){
  }
  if(action==='mute'||action==='unmute'){
   if(group)return 'Para silenciar un chat concreto, escribe @Nexus silencia este chat dentro del chat privado correspondiente.';
-  if(action==='mute'&&[jid,message.key.remoteJidAlt].some(id=>isExemptContact(id)))return 'Este contacto tiene una excepción de silencio configurada por ti.';
-  if(await setChatMuted(jid,action==='mute')===false)return 'No se cambió el silencio: el contacto está protegido.';
+  if(await setChatMuted(jid,action==='mute')===false)return 'No pude confirmar el cambio de silencio.';
   const name=jid;return action==='mute'?'🔇 Respuestas y memoria automáticas pausadas en '+name+'. Se conserva la invocación manual @Nexus.':'🔊 Silencio del propietario retirado en '+name+'. Se respeta el modo global y la privacidad del chat.';
  }
  const mode=await setChatbotMode(action);

@@ -106,7 +106,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './services/spam-protection': require('../services/spam-protection'),
     './services/invocation': require('../services/invocation'),
     './services/tolerance': require('../services/tolerance'),
-    './services/call-policy': callPolicyFixture?{...require('../services/call-policy'),createCallPolicy:()=>callPolicyFixture}:require('../services/call-policy'),
+    './services/call-policy': callPolicyFixture?{...require('../services/call-policy'),createCallPolicy:()=>callPolicyFixture,isExemptContact:callPolicyFixture.isExemptContact||(()=>false)}:require('../services/call-policy'),
     './services/owner-labels': {parseLabel:()=>null},
     './services/contact-names': {createContactNames:()=>({observe:noop,lookup:()=>null})},
     './services/admin-group': {createAdminGroup:()=>({attach:noop,isSelf:()=>false,authorized:async(_sock,jid)=>jid===adminGroupJid,destination:async()=>adminGroupJid,configured:async()=>adminGroupJid,register:async()=>false,send:async(_sock,content,jid)=>{sent.push({jid,content});return {key:{id:'admin-response'}}}})},
@@ -686,4 +686,14 @@ test('desactivar rechazo natural del dueño no llega al modelo y las órdenes de
  await bot.deliver('notify',m('other-group','888@g.us','@nexus silencia los mensajes'));
  await bot.deliver('notify',m('nonowner',firstChat,'@nexus desactiva las respuestas automáticas',false));
  assert.deepEqual(bot.controlEvents,['off','text','voice',[firstChat,true],[firstChat,false]]);
+});
+
+test('el control natural de silencio respeta al propietario incluso para una excepción de llamadas',async()=>{
+ const group='777@g.us',jid='777@lid';
+ const bot=await startBot(noop,{adminGroupJid:group,chatbotEnabled:true,callPolicyFixture:{command:async()=>assert.fail('no cambiar llamadas'),onCalls:async()=>{},isExemptContact:()=>true}});
+ const msg=(id,body)=>({key:{id,remoteJid:jid,remoteJidAlt:'777777777@s.whatsapp.net',fromMe:true},message:{conversation:body},messageTimestamp:Math.floor(Date.now()/1000)});
+ await bot.deliver('notify',msg('protected-mute','@Nexus silencia este chat'));
+ await bot.deliver('notify',msg('protected-unmute','@Nexus reactiva este chat'));
+ assert.deepEqual(bot.controlEvents,[[jid,true],[jid,false]]);
+ assert.ok(bot.sent.every(x=>x.jid===group));assert.equal(bot.aiHandled.length,0);
 });

@@ -7,7 +7,6 @@ const { unwrapMessage,getMessageContent } = require('../utils/common');
 const { cleanOutput }=require('./own-message-audit');
 const {stripNexusMention,isNexusMention}=require('./invocation');
 const {directedAttack,tracker,chatFingerprint,stripRepeatedGreeting,repeatedAnswer,greetingOnly}=require('./tolerance');
-const {isExemptContact}=require('./call-policy');
 const load = (file) => import(pathToFileURL(path.resolve(__dirname, '../src/modulos/', file)).href);
 let intelligencePromise, filesPromise;
 const intelligence = () => intelligencePromise ||= load('inteligencia.js');
@@ -143,9 +142,9 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
     const continued=history.some(x=>x?.role==='assistant');
     const attempts=[];
     // No conservar el indicador en memoria si el propietario ha excluido el chat o si es historial antiguo.
-    if(token&&liveAction&&!ownerVerified&&!isExemptContact(chatId)){
+    if(token&&liveAction&&!ownerVerified){
       for(const item of messages){
-        if(item?.key?.fromMe||isExemptContact(item?.key?.remoteJidAlt))continue;
+        if(item?.key?.fromMe)continue;
         const actual=getMessageContent(item);
         const q=unwrapMessage(item?.message)?.extendedTextMessage?.contextInfo?.quotedMessage;
         const qtext=q?.conversation||q?.extendedTextMessage?.text||'';

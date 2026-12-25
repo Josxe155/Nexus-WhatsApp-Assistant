@@ -5,7 +5,6 @@ const {getDatabase}=require('firebase-admin/database');
 const {getFirestore,FieldValue}=require('firebase-admin/firestore');
 const crypto = require('crypto');
 const {aggregate:aggregateOwnerConversations,valid:validOwnerConversationId,mergeRecentChats}=require('./owner-conversations');
-const {isExemptContact}=require('./call-policy');
 const config = require('../config');
 
 let app;
@@ -68,7 +67,6 @@ const safeKey = (value) => crypto.createHash('sha256').update(String(value)).dig
 
 async function isOwnerMuted(chatId) {
   requireReady();
-  if(isExemptContact(chatId))return false;
   const key = safeKey(chatId);
   const cached = mutedChatsCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
@@ -102,7 +100,6 @@ async function isManualInvocationPaused(chatId){
   return await isPrivacyOptOut(chatId)||await isSpamPaused(chatId);
 }
 async function isSpamPaused(chatId){
-  if(isExemptContact(chatId))return false;
   const key=safeKey(chatId),now=Date.now();
   const cached=spamPauseCache.get(key);
   if(cached&&cached.expiresAt>now)return cached.until>now;
@@ -113,7 +110,7 @@ async function isSpamPaused(chatId){
 }
 async function pauseSpamChats(ids,until){
   requireReady();
-  if(!Array.isArray(ids)||ids.length<1||ids.length>3||!ids.every(validOwnerConversationId)||!Number.isFinite(until)||until<=Date.now()||ids.some(id=>isExemptContact(id)))return false;
+  if(!Array.isArray(ids)||ids.length<1||ids.length>3||!ids.every(validOwnerConversationId)||!Number.isFinite(until)||until<=Date.now())return false;
   return serializeState(async()=>{
     if(await getChatbotMode({awaitWrites:false})==='off')return false;
     for(const id of ids)if(await isPrivacyOptOut(id)||await isOwnerMuted(id)||await isSpamPaused(id))return false;
@@ -140,7 +137,6 @@ async function setChatPrivacy(chatId,optOut){
 }
 async function setChatMuted(chatId, muted) {
   requireReady();
-  if(muted&&isExemptContact(chatId))return false;
   const key = safeKey(chatId);
   return serializeState(async()=>{
     const ref = rtdb.ref(`nexus/mutedChats/${key}`);

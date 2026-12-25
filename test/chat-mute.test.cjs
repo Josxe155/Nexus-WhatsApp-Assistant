@@ -1,0 +1,32 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {createRequire}=require('node:module');
+test('Firebase respeta mute, memoria y antispam también para una excepción de llamadas',async()=>{
+ const file=path.resolve(__dirname,'../services/firebase.js'),localRequire=createRequire(file),module={exports:{}},rows=new Map();
+ const rtdb={ref(key){return{get:async()=>({exists:()=>rows.has(key),val:()=>rows.get(key)}),set:async(v)=>rows.set(key,v),remove:async()=>rows.delete(key)}}};
+ const mock={
+  'firebase-admin/app':{initializeApp:()=>({}),cert:()=>({})},
+  'firebase-admin/database':{getDatabase:()=>rtdb},
+  'firebase-admin/firestore':{getFirestore:()=>({}),FieldValue:{}},
+  '../config':{FIREBASE:{DATABASE_URL:'https://test.invalid',SERVICE_ACCOUNT:{project_id:'test',client_email:'test',private_key:'test'}}},
+  './call-policy':{isExemptContact:()=>true}
+ };
+ vm.compileFunction(fs.readFileSync(file,'utf8'),['require','module'],{filename:file})(id=>Object.hasOwn(mock,id)?mock[id]:localRequire(id),module);
+ const api=module.exports,jid='777@lid';
+ await api.initializeFirebase();
+ await api.setChatbotMode('text');
+ assert.equal(await api.isChatMuted(jid),false);
+ assert.equal(await api.setChatMuted(jid,true),true);
+ assert.equal(await api.isChatMuted(jid),true);
+ assert.equal(await api.isManualInvocationPaused(jid),false);
+ assert.equal(await api.memoryAllowed(jid),false);
+ assert.equal(await api.setChatMuted(jid,false),true);
+ assert.equal(await api.isChatMuted(jid),false);
+ assert.equal(await api.pauseSpamChats([jid],Date.now()+600000),true);
+ assert.equal(await api.isChatMuted(jid),true);
+ assert.equal(await api.isManualInvocationPaused(jid),true);
+});

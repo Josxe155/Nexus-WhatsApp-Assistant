@@ -14,6 +14,7 @@ function loadAssistant(state, ai = {}, profile = {}) {
   const compile = vm.compileFunction(fs.readFileSync(file, 'utf8'), ['require', 'module', '__dirname'], { filename: file });
   compile((id) => {
     if (id === '../services/firebase') return {isChatMuted:async()=>false,isPrivacyOptOut:async()=>false,setChatPrivacy:async()=>{},...state,getChatbotMode:state.getChatbotMode || (async()=>await state.isChatbotEnabled()?'text':'off')};
+    if (id === '../services/call-policy') return {...localRequire(id),isExemptContact:jid=>jid==='777777777@s.whatsapp.net'||jid==='777@lid'};
     if (id === '../services/owner-messenger') return { handleOwnerRequest:async()=>null };
     if (id === '../services/voice') return { sendVoiceReply: ai.sendVoiceReply || (async () => false) };
     if (id === '../services/nwa-chatbot') return { hasMedia: m => !!m.message?.imageMessage, respond: async (chat, sender, msg, _sock, prompt, batch) => ai.askText ? ai.askText(chat, sender, prompt, msg, batch) : 'respuesta IA' };
@@ -218,4 +219,12 @@ test('un interlocutor sin autoridad no cambia controles naturales ni obtiene una
   assert.match(c.replies[0],/Solo el propietario/);assert.equal(c.socketCalls.length,0);
  }
  assert.equal(changes,0);assert.equal(inferences,0);
+});
+
+test('el propietario puede silenciar y reactivar un contacto exento de rechazo de llamadas',async()=>{
+ const changes=[];const plugin=loadAssistant({isChatbotEnabled:async()=>true,setChatMuted:async(jid,value)=>{changes.push([jid,value]);return true;}});
+ const jid='777@lid';const mute=ctx('#mute',jid);mute.message.key.remoteJidAlt='777777777@s.whatsapp.net';await mute.run(plugin);
+ assert.deepEqual(changes,[[jid,true]]);assert.match(mute.replies[0],/silenciado/);
+ const unmute=ctx('#unmute',jid);await unmute.run(plugin);assert.deepEqual(changes,[[jid,true],[jid,false]]);
+ const peer=ctx('#mute',jid,false);await peer.run(plugin);assert.equal(changes.length,2);
 });

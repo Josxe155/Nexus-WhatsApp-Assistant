@@ -1,19 +1,18 @@
 'use strict';
 // Señales objetivas de volumen/repetición; jamás se clasifica a una persona por sus opiniones.
 const {createHash}=require('node:crypto');
-const {loadExceptions,number,mappedNumber}=require('./call-policy');
+const {number,mappedNumber}=require('./call-policy');
 const bare=x=>String(x||'').replace(/:\d+@/,'@');
 const privateId=j=>/^\d+@(?:s\.whatsapp\.net|lid)$/.test(j);
-function createSpamProtection({load=loadExceptions,resolve=mappedNumber,now=()=>Date.now(),maxChats=128}={}){
+function createSpamProtection({resolve=mappedNumber,now=()=>Date.now(),maxChats=128}={}){
  const chats=new Map(),WINDOW=30_000,PAUSE=10*60_000;
  function observe(message,{body='',media=false}={}){
   const key=message?.key||{},actual=bare(key.remoteJid);
   if(key.fromMe||!privateId(actual)||!key.id||typeof key.id!=='string'||key.id.length>180)return null;
   const ids=[...new Set([actual,bare(key.remoteJidAlt)].filter(privateId))];
-  const exceptions=load();if(!exceptions)return null;
   const numbers=[...new Set(ids.map(id=>number(id)||resolve(id)).filter(Boolean))];
-  // Sin un número inequívoco no automatizar el silencio: podría ser el contacto protegido.
-  if(numbers.length!==1||exceptions.has(numbers[0]))return null;
+  // Sin un número inequívoco no automatizar el silencio.
+  if(numbers.length!==1)return null;
   const text=String(body||'').trim();if((!text&&!media)||text.startsWith('#'))return null;
   const time=now(),stamp=Number(message.messageTimestamp?.toNumber?.()??message.messageTimestamp);
   const at=stamp>1e12?stamp:stamp*1000;
