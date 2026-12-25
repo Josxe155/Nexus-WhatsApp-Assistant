@@ -2,7 +2,7 @@
 // Adaptador de transporte: la inteligencia y el procesamiento multimedia son NWA 2.3.
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
-const { getHistory, saveHistory, HISTORY_LIMIT = 32 } = require('./firebase');
+const { getHistory, saveHistory, memoryToken, HISTORY_LIMIT = 32 } = require('./firebase');
 const { unwrapMessage } = require('../utils/common');
 const load = (file) => import(pathToFileURL(path.resolve(__dirname, '../src/modulos/', file)).href);
 let intelligencePromise, filesPromise;
@@ -31,6 +31,13 @@ function contextualPrompt(text, history) {
   }
   return lines.length ? prefix + lines.join('\n') + suffix : current;
 }
+async function describeStoredMedia(chatId,senderId) {
+  if(!await memoryToken(chatId))return null;
+  const history=await getHistory(chatId,senderId);
+  const items=history.flatMap(x=>Array.isArray(x.attachments)?x.attachments:[]).slice(-5);
+  if(!items.length)return 'Todavía no hay medios analizados en el contexto reciente de este chat.';
+  return 'Medios recientes analizados (sin copias de los originales):\n'+items.map((a,i)=>`${i+1}. ${a.tipo} · ${a.mimeType||'tipo desconocido'} · ${Math.round((a.bytes||0)/1024)} KiB\n${String(a.descripcion||'Sin descripción').slice(0,400)}`).join('\n\n');
+}
 function serialized(key, fn) {
   const previous = locks.get(key) || Promise.resolve();
   const current = previous.catch(() => {}).then(fn);
@@ -42,6 +49,9 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
   if (String(chatId || '').endsWith('@g.us')) return null;
   const key = `${chatId}:${senderId}`;
   return serialized(key, async () => {
+    const token=await memoryToken(chatId);
+    const stillActive=async()=>token!==null && token===await memoryToken(chatId);
+    if(!token){pendingHistory.delete(key);recentHistory.delete(key);return null;}
     const [ia, archivos] = await Promise.all([intelligence(), files()]);
     const messages = batchMessages?.length ? batchMessages : [message];
     const contents = [];
@@ -70,6 +80,7 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
     }).filter(Boolean).at(-1);
     const texto = [...contents.map(c=>c.texto || `[${c.tipo}]`)].filter(Boolean).join('\n') || fallbackText;
     if (!texto && !media.length) return null;
+    if(!await stillActive()){pendingHistory.delete(key);recentHistory.delete(key);return null;}
     let history = [];
     let loadedHistory = false;
     const pending = pendingHistory.get(key) || [];
@@ -85,6 +96,7 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
     // actuales sin reutilizar archivos anteriores, agregando los resultados en un mensaje.
     let answer;
     const answers=[];
+    const attachments=[];
     if (media.length) {
       for (let i=0; i<media.length; i++) {
         const c=media[i];
@@ -94,7 +106,10 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
         if(c.tipo==='documento'||c.tipo==='archivo') result=await ia.responderArchivoConIA(pregunta,extra);
         else if(['video','gif'].includes(c.tipo)) result=await ia.responderMultimediaConIA(extra);
         else result=await ia.responderImagenConIA(extra);
-        if(result) answers.push(media.length>1 ? `Archivo ${i+1}: ${result}` : result);
+        if(result) {
+          answers.push(media.length>1 ? `Archivo ${i+1}: ${result}` : result);
+          attachments.push({tipo:c.tipo,mimeType:String(c.mimeType||'').slice(0,100),bytes:Number(c.buffer?.length||0),descripcion:String(result).slice(0,850)});
+        }
       }
     } else if (messagesText || (!errors.length && fallbackText)) {
       const isCommand = /^#(?:chat|ai|resumir|explicar|traducir|corregir)\b/i.test(messagesText);
@@ -106,15 +121,19 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
     answers.push(...errors);
     answer = answers.filter(Boolean).join('\n\n');
     if (answer) {
-      const turn = [{ role: 'user', content: texto.slice(0, 2500) }, { role: 'assistant', content: String(answer).slice(0, 2500) }];
+      if(!await stillActive()){pendingHistory.delete(key);recentHistory.delete(key);return null;}
+      // Metadatos y descripción del análisis, no buffers, enlaces privados ni claves multimedia.
+      const turn = [{ role: 'user', content: texto.slice(0, 2500), ...(attachments.length?{attachments:attachments.slice(0,8)}:{}) }, { role: 'assistant', content: String(answer).slice(0, 2500) }];
       const next = [...history, ...turn].slice(-HISTORY_LIMIT);
       boundedSet(recentHistory, key, next);
       try {
         // No sobrescribir una conversación desconocida si falló la lectura.
         if (!loadedHistory) throw new Error('Historial no cargado');
-        await saveHistory(chatId, senderId, next);
+        const stored=await saveHistory(chatId, senderId, next, token);
         pendingHistory.delete(key);
+        if(stored===false){recentHistory.delete(key);return null;}
       } catch (_) {
+        if(!await stillActive().catch(()=>false)){pendingHistory.delete(key);recentHistory.delete(key);return null;}
         boundedSet(pendingHistory, key, [...pending, ...turn].slice(-HISTORY_LIMIT));
         console.warn('[NWA] No se pudo guardar historial Firebase; se reintentará con el siguiente mensaje.');
       }
@@ -129,4 +148,4 @@ function hasMedia(message) {
   const m = unwrapMessage(message?.message);
   return !!(m?.imageMessage || m?.videoMessage || m?.stickerMessage || m?.audioMessage || m?.documentMessage);
 }
-module.exports = { respond, askText, hasMedia, contextualPrompt };
+module.exports = { respond, askText, hasMedia, contextualPrompt, describeStoredMedia };

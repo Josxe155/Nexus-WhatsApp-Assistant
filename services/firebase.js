@@ -13,8 +13,15 @@ let initPromise;
 const STATE_CACHE_MS = 30_000;
 const HISTORY_LIMIT = 32;
 let chatbotModeCache = null;
-let modeWriteQueue = Promise.resolve();
+let stateWriteQueue = Promise.resolve();
+function serializeState(fn) {
+  const operation=stateWriteQueue.catch(()=>{}).then(fn);
+  stateWriteQueue=operation;
+  return operation;
+}
 const mutedChatsCache = new Map();
+let globalMemoryVersion=0;
+const chatMemoryVersions=new Map();
 
 function parseServiceAccount() {
   const serviceAccount = config.FIREBASE?.SERVICE_ACCOUNT;
@@ -65,15 +72,18 @@ async function isChatMuted(chatId) {
 async function setChatMuted(chatId, muted) {
   requireReady();
   const key = safeKey(chatId);
-  const ref = rtdb.ref(`nexus/mutedChats/${key}`);
-  if (muted) await ref.set(true);
-  else await ref.remove();
-  mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });
+  return serializeState(async()=>{
+    const ref = rtdb.ref(`nexus/mutedChats/${key}`);
+    if (muted) await ref.set(true);
+    else await ref.remove();
+    mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });
+    chatMemoryVersions.set(key,(chatMemoryVersions.get(key)||0)+1);
+  });
 }
 // Un único estado global: los valores booleanos anteriores migran sin perder el estado.
-async function getChatbotMode() {
+async function getChatbotMode({awaitWrites=true}={}) {
   requireReady();
-  await modeWriteQueue.catch(() => {});
+  if(awaitWrites)await stateWriteQueue.catch(() => {});
   if (chatbotModeCache && chatbotModeCache.expiresAt > Date.now()) return chatbotModeCache.value;
   const snap = await rtdb.ref('nexus/chatbot/enabled/global').get();
   const raw = snap.exists() ? snap.val() : false;
@@ -85,14 +95,14 @@ async function setChatbotMode(mode) {
   requireReady();
   if (!['text', 'voice', 'off'].includes(mode)) throw new Error('Modo no válido.');
   // Serializar las órdenes para que la última recibida reemplace a las anteriores.
-  const operation = modeWriteQueue.catch(() => {}).then(async () => {
+  await serializeState(async () => {
     const ref = rtdb.ref('nexus/chatbot/enabled/global');
     if (mode === 'off') await ref.remove();
     else await ref.set(mode === 'text' ? true : 'voice');
     chatbotModeCache = { value: mode, expiresAt: Date.now() + STATE_CACHE_MS };
+    globalMemoryVersion++;
   });
-  modeWriteQueue = operation;
-  await operation;
+
 }
 async function isChatbotEnabled() {
   return (await getChatbotMode()) !== 'off';
@@ -100,20 +110,35 @@ async function isChatbotEnabled() {
 async function setChatbotEnabled(enabled) {
   await setChatbotMode(enabled ? 'text' : 'off');
 }
+async function memoryAllowed(chatId,{awaitWrites=true}={}) {
+  if (!/@(?:s\.whatsapp\.net|lid)$/.test(String(chatId||''))) return false;
+  return (await getChatbotMode({awaitWrites}))!=='off' && !await isChatMuted(chatId);
+}
+function memoryVersion(chatId){return globalMemoryVersion+':'+(chatMemoryVersions.get(safeKey(chatId))||0);}
+async function memoryToken(chatId){
+  if(!await memoryAllowed(chatId))return null;
+  return memoryVersion(chatId);
+}
 async function getHistory(chatId, senderId) {
   requireReady();
+  if(!await memoryAllowed(chatId))return [];
   const id = safeKey(`${chatId}:${senderId}`);
   const snap = await firestore.collection('nexus_conversations').doc(id).get();
   const history = snap.exists ? snap.get('messages') : [];
   return Array.isArray(history) ? history.slice(-HISTORY_LIMIT) : [];
 }
-async function saveHistory(chatId, senderId, messages) {
+async function saveHistory(chatId, senderId, messages, token) {
   requireReady();
-  const id = safeKey(`${chatId}:${senderId}`);
-  await firestore.collection('nexus_conversations').doc(id).set({
-    messages: messages.slice(-HISTORY_LIMIT),
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
+  return serializeState(async()=>{
+    // Guardar y cambiar el modo comparten cola: después del ACK de mute/off no se guarda.
+    if(!await memoryAllowed(chatId,{awaitWrites:false})||(token!==undefined&&token!==memoryVersion(chatId)))return false;
+    const id = safeKey(`${chatId}:${senderId}`);
+    await firestore.collection('nexus_conversations').doc(id).set({
+      messages: messages.slice(-HISTORY_LIMIT),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return true;
+  });
 }
 async function clearHistory(chatId, senderId) {
   requireReady();
@@ -144,7 +169,7 @@ async function getOwnerActivity() {
 }
 
 module.exports = {
-  recordOwnerActivity, getOwnerActivity,
+  recordOwnerActivity, getOwnerActivity, memoryAllowed, memoryToken,
   initializeFirebase, isChatMuted, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory, clearHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,

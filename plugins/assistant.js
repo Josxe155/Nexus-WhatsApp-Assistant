@@ -3,14 +3,14 @@
 const {
   isChatMuted, setChatMuted, isChatbotEnabled, setChatbotEnabled, getChatbotMode,
 } = require('../services/firebase');
-const { respond, hasMedia } = require('../services/nwa-chatbot');
+const { respond, hasMedia, describeStoredMedia } = require('../services/nwa-chatbot');
 const { sendVoiceReply } = require('../services/voice');
 const { imageRequest, sendGeneratedImage } = require('../services/image-generation');
 const { handleOwnerRequest } = require('../services/owner-messenger');
 const { updateAssistantProfileStatus } = require('../utils/profileStatus');
 
 const command = '#chat';
-const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#imagen', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir'];
+const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#imagen', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir', '#medios'];
 
 function senderIdOf(message) {
   return String(message.key.participant || message.key.remoteJid || '').replace(/:\d+@/, '@');
@@ -32,6 +32,7 @@ function help() {
     '› `#estado` — Consultar el estado del bot.',
     '› `#actividad` / `#quien` — Consultar la última actividad o identidad del propietario.',
     '› `#recado <mensaje>` — Enviar un recado al propietario.',
+    '› `#medios` — Consultar metadatos de los últimos archivos de este chat.',
     '› `#imagen <descripción>` — Generar una imagen real en privado.',
     '› `#voz on` / `#voz off` — Solo voz / volver a solo texto (global; solo owner).',
   ].join('\n');
@@ -50,6 +51,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     if (!owner || !privateChat(message)) return reply('⛔ Este comando solo puede ejecutarlo el propietario desde su chat privado.');
     const enabled = cmd === '#on';
     await setChatbotEnabled(enabled);
+    console.info('[NWA] Modo global: '+(enabled?'solo texto':'apagado'));
     // La biografía es informativa; un fallo nunca impide activar/desactivar el chatbot.
     await updateAssistantProfileStatus(sock, enabled, console, true);
     return reply(enabled
@@ -61,7 +63,8 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     if (!owner) return reply('⛔ Solo el propietario puede silenciar o habilitar chats.');
     const muted = cmd === '#mute';
     await setChatMuted(chatId, muted);
-    return reply(muted ? '🔇 Este chat quedó silenciado para Nexus Assistant.' : '🔊 Este chat volvió a estar habilitado.');
+    console.info('[NWA] Chat privado: '+(muted?'silenciado, memoria pausada':'habilitado'));
+    return reply(muted ? '🔇 Este chat quedó silenciado para Nexus Assistant. No guardaré nuevos mensajes en la memoria de este chat.' : '🔊 Este chat volvió a estar habilitado. La IA y su memoria dependen del modo global.');
   }
 
   if (cmd === '#estado') {
@@ -95,7 +98,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     if (!await isChatbotEnabled()) return;
     const generate = !media ? imageRequest(cmd === '#imagen' ? body : prompt) : null;
     if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply);
-    const ownerAnswer = !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>await isChatbotEnabled()&&!await isChatMuted(chatId)}) : null;
+    const ownerAnswer = cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>await isChatbotEnabled()&&!await isChatMuted(chatId)}) : null;
     const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages);
     if (answer) {
       const mode = await getChatbotMode();

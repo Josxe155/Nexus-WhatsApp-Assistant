@@ -29,6 +29,7 @@ test('last global mode wins; owner only, private voice, no groups, full audio', 
   let mode = 'off';
   const firebase = {
     getChatbotMode: async () => mode,
+    isChatMuted: async () => false,
     setChatbotMode: async value => { mode = value; },
   };
   const voice = stubLoad('services/voice.js', {'./firebase': firebase});
@@ -89,4 +90,41 @@ test('Firebase global mode migrates boolean and replaces previous state', async 
 test('motor NWA rechaza grupos antes de descargar o consultar historial', async()=>{
  const {respond} = stubLoad('services/nwa-chatbot.js',{'./firebase':{ getHistory: async()=>{throw Error('no leer grupos')} }});
  assert.equal(await respond('grupo@g.us','100@s.whatsapp.net',{},null,'hola'),null);
+});
+
+test('Firebase memory blocks muted or global-off chats and rejects stale in-flight writes',async()=>{
+ const values=new Map([['nexus/chatbot/enabled/global',true]]);
+ const calls=[];
+ const db={ref:name=>({
+ get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),
+ set:async v=>values.set(name,v),remove:async()=>values.delete(name)
+ })};
+ const doc={get:async()=>{calls.push('read');return {exists:false}},set:async()=>calls.push('write')};
+ const firestore=()=>({collection:()=>({doc:()=>doc})});
+ firestore.FieldValue={serverTimestamp:()=>0};
+ const admin={initializeApp:()=>({}),credential:{cert:()=>({})},database:()=>db,firestore};
+ const api=stubLoad('services/firebase.js',{'firebase-admin':admin,'../config':{FIREBASE:{DATABASE_URL:'https://example.invalid',SERVICE_ACCOUNT:{project_id:'test',client_email:'test@example.invalid',private_key:'fake'}}}});
+ await api.initializeFirebase();
+ const jid='100@s.whatsapp.net', old=await api.memoryToken(jid);
+ assert.ok(old);
+ assert.equal(await api.saveHistory(jid,jid,[],old),true);
+ await api.setChatMuted(jid,true);
+ assert.equal(await api.memoryToken(jid),null);
+ assert.deepEqual(await api.getHistory(jid,jid),[]);
+ assert.equal(await api.saveHistory(jid,jid,[],old),false);
+ await api.setChatMuted(jid,false);
+ assert.notEqual(await api.memoryToken(jid),old);
+ assert.equal(await api.saveHistory(jid,jid,[],old),false);
+ await api.setChatbotMode('off');
+ assert.equal(await api.saveHistory(jid,jid,[]),false);
+ assert.deepEqual(calls,['write']);
+});
+
+test('consulta de medios devuelve metadatos propios, sin copia original ni lectura si está silenciado',async()=>{
+ let active=true; let reads=0;
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>active?'1:1':null,getHistory:async()=>{reads++;return [{attachments:[{tipo:'imagen',mimeType:'image/png',bytes:1024,descripcion:'Un gato'}]}]}}});
+ assert.match(await engine.describeStoredMedia('100@s.whatsapp.net','100@s.whatsapp.net'),/Un gato/);
+ active=false;
+ assert.equal(await engine.describeStoredMedia('100@s.whatsapp.net','100@s.whatsapp.net'),null);
+ assert.equal(reads,1);
 });

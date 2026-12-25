@@ -281,7 +281,9 @@ async function handleMessage(message, session, live = false) {
   }
   if (!plugin || !firstTime(message, session.handledIds)) return;
 
-  const commandLog = describeCommand(message, body, isGroup, session.sock);
+  const commandLog = plugin===assistantPlugin || plugin.command==='#voz'
+    ? `[NWA] Chat privado | ${body.startsWith('#')?cmd:fromMe?'invocación del propietario':'mensaje entrante'}`
+    : describeCommand(message, body, isGroup, session.sock);
   // Los controles de silencio de la IA no desactivan stickers ni menú.
   if (plugin === assistantPlugin || plugin.command === '#voz') {
     try {
@@ -308,6 +310,7 @@ async function handleMessage(message, session, live = false) {
     assistantMessages = batch.map(item=>item.message);
     message = batch.at(-1).message;
     body = batch.map(item=>item.body).filter(Boolean).join('\n');
+    logger.info(`[NWA] Lote privado: ${batch.length} mensaje(s), una respuesta.`);
   }
 
   const showAssistantTyping = async () => {
@@ -608,6 +611,7 @@ async function connectToWhatsApp() {
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
         try { fs.unlinkSync(QR_FILE); } catch {}
         logger.info('Bot Conectado');
+        logger.info('[NWA] IA solo en privados | memoria condicionada al modo y silencio | recados explícitos.');
         // Sincroniza el estado visible una vez al conectar; el módulo evita reintentos repetidos.
         (async () => { try { await updateAssistantProfileStatus(currentSock, await isChatbotEnabled(), logger); } catch (error) { logger.warn(`No se pudo consultar el estado del chatbot para la biografía: ${error.message}`); } })();
         startTempCleaner();

@@ -1,13 +1,13 @@
 'use strict';
 
 // Modo global exclusivo, limitado a conversaciones privadas.
-const { getChatbotMode } = require('./firebase');
+const { getChatbotMode, isChatMuted } = require('./firebase');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const privateChat = jid => /@(s\.whatsapp\.net|lid)$/.test(String(jid || ''));
 let ttsModule;
 async function voiceEnabled(jid) {
-  return privateChat(jid) && (await getChatbotMode()) === 'voice';
+  return privateChat(jid) && (await getChatbotMode()) === 'voice' && !await isChatMuted(jid);
 }
 async function sendVoiceReply(sock, message, text, { loadTTS = () => ttsModule ||= import(pathToFileURL(path.resolve(__dirname, '../src/modulos/tts.js')).href) } = {}) {
   const jid = message?.key?.remoteJid;
