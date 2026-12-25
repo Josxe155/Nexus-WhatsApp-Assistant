@@ -1,0 +1,37 @@
+node_modules/
+baileys_auth_info/
+config/owners.json
+qr.txt
+logs/
+temp/
+*.log
+*.zip
+*.mp4
+bin/
+config/settings.json
+config/soundStickers.json
+config/update.json
+
+.env
+.env.*
+!.env.example
+serviceAccount*.json
+firebase-service-account*.json
+
+# Configuración privada con credenciales
+/config.js
+
+# Datos locales sensibles y cachés
+/.npm/
+/.tmp/
+
+
+/src/data/*
+!/src/data/.gitkeep
+*.tar.gz
+
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json

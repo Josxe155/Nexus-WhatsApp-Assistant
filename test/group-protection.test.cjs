@@ -1,0 +1,21 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+const gate = source.split('\n').find(line => line.includes('if (isGroup && (!plugin'));
+assert.ok(gate, 'must enforce group protection before assistant fallback');
+const shouldProceed = vm.runInNewContext('(isGroup,plugin,assistantPlugin,cmd) => {' + gate + ' return true; }');
+const ai = {name:'assistant'};
+const command = {name:'command'};
+test('groups allow menu and sticker commands only', () => {
+ for(const cmd of ['#menu','#s','#sticker','#stiker','#s+a']) assert.equal(shouldProceed(true,command,ai,cmd),true);
+ for(const cmd of ['hola','#chat','#ai','#off','#toimg','#help','#menu-owner','']) assert.equal(shouldProceed(true,cmd === '#chat'||cmd === '#ai'?ai:cmd==='hola'||cmd===''?undefined:command,ai,cmd),undefined);
+ assert.equal(shouldProceed(true,ai,ai,'#menu'),undefined);
+});
+test('private chat still reaches the original handler', () => {
+ assert.equal(shouldProceed(false,undefined,ai,'hola'),true);
+ assert.equal(shouldProceed(false,ai,ai,'#chat'),true);
+});

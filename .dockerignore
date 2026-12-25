@@ -1,0 +1,9 @@
+node_modules
+logs
+.npm
+.tmp
+.git
+.env
+.env.*
+*.zip
+config/owners.json

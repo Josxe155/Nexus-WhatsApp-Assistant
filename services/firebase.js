@@ -1,0 +1,121 @@
+'use strict';
+
+const admin = require('firebase-admin');
+const crypto = require('crypto');
+const config = require('../config');
+
+let app;
+let rtdb;
+let firestore;
+let initPromise;
+
+// Cache local para evitar lecturas repetidas de Realtime Database en cada mensaje.
+const STATE_CACHE_MS = 30_000;
+let chatbotEnabledCache = null;
+const mutedChatsCache = new Map();
+
+function parseServiceAccount() {
+  const serviceAccount = config.FIREBASE?.SERVICE_ACCOUNT;
+  if (!serviceAccount || !serviceAccount.project_id || !serviceAccount.client_email || !serviceAccount.private_key) {
+    throw new Error('Faltan credenciales de Firebase. Revisa FIREBASE.SERVICE_ACCOUNT en config.js.');
+  }
+  return serviceAccount;
+}
+
+async function initializeFirebase() {
+  if (initPromise) return initPromise;
+  initPromise = (async () => {
+    const databaseURL = config.FIREBASE?.DATABASE_URL;
+    if (!databaseURL) throw new Error('FIREBASE_DATABASE_URL es obligatorio para Realtime Database.');
+    const serviceAccount = parseServiceAccount();
+    app = admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL,
+      projectId: serviceAccount.project_id || config.FIREBASE?.PROJECT_ID,
+    });
+    rtdb = admin.database(app);
+    firestore = admin.firestore(app);
+    console.log('[Firebase] Realtime Database y Cloud Firestore inicializados.');
+    return { rtdb, firestore };
+  })().catch((error) => {
+    initPromise = null;
+    throw error;
+  });
+  return initPromise;
+}
+
+function requireReady() {
+  if (!rtdb || !firestore) throw new Error('Firebase aún no está inicializado.');
+}
+
+const safeKey = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+
+async function isChatMuted(chatId) {
+  requireReady();
+  const key = safeKey(chatId);
+  const cached = mutedChatsCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const snap = await rtdb.ref(`nexus/mutedChats/${key}`).get();
+  const value = snap.exists() && snap.val() === true;
+  mutedChatsCache.set(key, { value, expiresAt: Date.now() + STATE_CACHE_MS });
+  return value;
+}
+async function setChatMuted(chatId, muted) {
+  requireReady();
+  const key = safeKey(chatId);
+  const ref = rtdb.ref(`nexus/mutedChats/${key}`);
+  if (muted) await ref.set(true);
+  else await ref.remove();
+  mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });
+}
+async function isChatbotEnabled() {
+  requireReady();
+  if (chatbotEnabledCache && chatbotEnabledCache.expiresAt > Date.now()) return chatbotEnabledCache.value;
+  const snap = await rtdb.ref('nexus/chatbot/enabled/global').get();
+  const value = snap.exists() && snap.val() === true;
+  chatbotEnabledCache = { value, expiresAt: Date.now() + STATE_CACHE_MS };
+  return value;
+}
+async function setChatbotEnabled(enabled) {
+  requireReady();
+  const ref = rtdb.ref('nexus/chatbot/enabled/global');
+  if (enabled) await ref.set(true);
+  else await ref.remove();
+  chatbotEnabledCache = { value: !!enabled, expiresAt: Date.now() + STATE_CACHE_MS };
+}
+async function getHistory(chatId, senderId) {
+  requireReady();
+  const id = safeKey(`${chatId}:${senderId}`);
+  const snap = await firestore.collection('nexus_conversations').doc(id).get();
+  const history = snap.exists ? snap.get('messages') : [];
+  return Array.isArray(history) ? history.slice(-12) : [];
+}
+async function saveHistory(chatId, senderId, messages) {
+  requireReady();
+  const id = safeKey(`${chatId}:${senderId}`);
+  await firestore.collection('nexus_conversations').doc(id).set({
+    messages: messages.slice(-12),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
+async function clearHistory(chatId, senderId) {
+  requireReady();
+  const id = safeKey(`${chatId}:${senderId}`);
+  await firestore.collection('nexus_conversations').doc(id).delete();
+}
+async function getChatbotSettings(chatId) {
+  requireReady();
+  const snap = await rtdb.ref(`nexus/chatbot/settings/${safeKey(chatId)}`).get();
+  return snap.exists() ? snap.val() : {};
+}
+async function setChatbotSetting(chatId, key, value) {
+  requireReady();
+  if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(String(key))) throw new Error('Clave de configuración no permitida.');
+  await rtdb.ref(`nexus/chatbot/settings/${safeKey(chatId)}/${key}`).set(value);
+}
+
+module.exports = {
+  initializeFirebase, isChatMuted, setChatMuted,
+  isChatbotEnabled, setChatbotEnabled, getHistory, saveHistory, clearHistory,
+  getChatbotSettings, setChatbotSetting,
+};

@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Nexus Assistant accede desde el servidor mediante Firebase Admin SDK.
+    // Los SDK cliente no tienen acceso directo a datos.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

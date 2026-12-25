@@ -1,0 +1,107 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { createRequire } = require('node:module');
+
+function loadAssistant(state, ai = {}, profile = {}) {
+  const file = path.resolve(__dirname, '../plugins/assistant.js');
+  const localRequire = createRequire(file);
+  const module = { exports: {} };
+  const compile = vm.compileFunction(fs.readFileSync(file, 'utf8'), ['require', 'module', '__dirname'], { filename: file });
+  compile((id) => {
+    if (id === '../services/firebase') return state;
+    if (id === '../services/ai') return { askText: async () => 'respuesta IA', askVision: async () => 'visión IA', ...ai };
+    if (id === '../utils/profileStatus') return { updateAssistantProfileStatus: async (_sock, enabled) => { profile.calls?.push(enabled); return true; } };
+    return localRequire(id);
+  }, module, path.dirname(file));
+  return module.exports;
+}
+
+function ctx(body, remoteJid = '100@s.whatsapp.net', owner = true) {
+  const message = { key: { remoteJid, participant: remoteJid, id: 'test' }, message: {} };
+  const replies = [];
+  const socketCalls = [];
+  const socket = { sendMessage: async (jid, content) => { socketCalls.push({ jid, content }); return {}; } };
+  return {
+    message, replies, socketCalls,
+    run: (plugin) => plugin.handler(message, socket, async (text) => replies.push(text), false, body, owner),
+  };
+}
+
+test('#on y #off activan y desactivan el chatbot automático global', async () => {
+  let enabled = false;
+  const changes = [];
+  const profile = { calls: [] };
+  const plugin = loadAssistant({
+    async isChatbotEnabled() { return enabled; },
+    async setChatbotEnabled(value) { enabled = value; changes.push(value); },
+    async isChatMuted() { return false; },
+    async setChatMuted() {},
+    async clearHistory() {},
+  }, {}, profile);
+  const on = ctx('#on');
+  await on.run(plugin);
+  assert.equal(enabled, true);
+  assert.match(on.replies[0], /Chatbot global.*activado/i);
+  const off = ctx('#off');
+  await off.run(plugin);
+  assert.equal(enabled, false);
+  assert.deepEqual(changes, [true, false]);
+  assert.deepEqual(profile.calls, [true, false], 'la biografía debe reflejar cada cambio global');
+});
+
+test('#mute y #unmute conservan un estado independiente por chat', async () => {
+  const mutedChats = new Set();
+  const plugin = loadAssistant({
+    async isChatbotEnabled() { return true; },
+    async setChatbotEnabled() {},
+    async isChatMuted(chatId) { return mutedChats.has(chatId); },
+    async setChatMuted(chatId, muted) { if (muted) mutedChats.add(chatId); else mutedChats.delete(chatId); },
+    async clearHistory() {},
+  });
+  const mute = ctx('#mute', 'grupo-a@g.us');
+  await mute.run(plugin);
+  assert.equal(mutedChats.has('grupo-a@g.us'), true);
+  assert.equal(mutedChats.has('grupo-b@g.us'), false);
+  const unmute = ctx('#unmute', 'grupo-a@g.us');
+  await unmute.run(plugin);
+  assert.equal(mutedChats.has('grupo-a@g.us'), false);
+});
+
+test('#chat on y #chat off ya no son comandos de activación global', async () => {
+  let stateChanges = 0;
+  const prompts = [];
+  const plugin = loadAssistant({
+    async isChatbotEnabled() { return false; },
+    async setChatbotEnabled() { stateChanges++; },
+    async isChatMuted() { return false; },
+    async setChatMuted() {},
+    async clearHistory() {},
+  }, { async askText(_chat, _sender, prompt) { prompts.push(prompt); return `respuesta a ${prompt}`; } });
+  const on = ctx('#chat on');
+  await on.run(plugin);
+  const off = ctx('#chat off');
+  await off.run(plugin);
+  assert.equal(stateChanges, 0);
+  assert.deepEqual(prompts, ['on', 'off']);
+});
+
+
+test('el chatbot responde sin enviar reacciones al mensaje', async () => {
+  const plugin = loadAssistant({
+    async isChatbotEnabled() { return true; },
+    async setChatbotEnabled() {},
+    async isChatMuted() { return false; },
+    async setChatMuted() {},
+    async clearHistory() {},
+  });
+  const chat = ctx('#chat hola');
+  await chat.run(plugin);
+  assert.equal(chat.replies.length, 1);
+  assert.match(chat.replies[0], /respuesta IA/);
+  assert.equal(chat.socketCalls.some(({ content }) => content?.react), false);
+});
