@@ -230,3 +230,22 @@ test('contexto de interlocutor informa su nombre sin incluir identificadores ni 
  await engine.respond(jid,jid,message,null,'Hola',[],{...options,speakerName:'123@lid',ownerVerified:true});
  assert.match(calls[1],/es el propietario/);assert.doesNotMatch(calls[1],/123@lid/);
 });
+
+test('una ráfaga de dos stickers analiza ambos y genera una sola réplica conjunta',async()=>{
+ let history=[],visuals=[],prompts=[];
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>'t',isChatMuted:async()=>false,getHistory:async()=>history,saveHistory:async(_c,_s,h)=>{history=h;return true}}});
+ const jid='100@s.whatsapp.net',msg=(id,caption)=>({key:{remoteJid:jid,id},message:{stickerMessage:{caption}}});
+ const a=msg('one','te falta calle'),b=msg('two','un enojo diario');
+ const opts={loadIntelligence:async()=>({responderImagenConIA:async input=>{
+   visuals.push(input.buffer.toString());assert.equal(input.conversational,false);
+   assert.match(input.pregunta,/evidencia concreta/);
+   return input.buffer.toString();
+ },responderTextoConIA:async p=>{prompts.push(p);return 'Jaja, entre la calle y el enojo diario, no hay descanso.';}}),
+ loadFiles:async()=>({prepararContenidoUsuario:async(_s,m)=>({tipo:'sticker',texto:'Sticker',userText:'',buffer:Buffer.from(m.message.stickerMessage.caption),mimeType:'image/webp'})})};
+ const out=await engine.respond(jid,jid,b,null,'',[a,b],opts);
+ assert.deepEqual(visuals,['te falta calle','un enojo diario']);
+ assert.equal(prompts.length,1);assert.match(prompts[0],/Adjunto 1.*te falta calle/);assert.match(prompts[0],/Adjunto 2.*un enojo diario/);
+ assert.equal(out,'Jaja, entre la calle y el enojo diario, no hay descanso.');
+ assert.equal(history[0].attachments.length,2);
+ assert.match(engine.contextualPrompt('¿qué mandé?',history),/te falta calle/);
+});

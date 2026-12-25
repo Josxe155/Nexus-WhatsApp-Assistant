@@ -108,7 +108,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './services/health': {updateConnection:()=>{},startHeartbeat:()=>{}},
     './services/own-message-audit': {cleanOutput:t=>t,formatWhatsAppText:t=>t,notifyOwner:async()=>{},createOwnAudit:()=>async()=>{}},
 
-    './services/nwa-chatbot': { hasMedia: () => false },
+    './services/nwa-chatbot': { hasMedia: m => !!m.message?.stickerMessage },
     './services/provider-status': { checkProviders: async () => {} },
     './services/firebase': {
       initializeFirebase: async () => {},
@@ -499,4 +499,19 @@ test('un eco propio con prefijo de Nexus no produce una nueva respuesta',async()
  const bot=await startBot(noop,{chatbotEnabled:true});
  const echo=message('echo');echo.key.fromMe=true;echo.message={extendedTextMessage:{text:'*Nexus* respuesta',contextInfo:{stanzaId:'prev',participant:'999@s.whatsapp.net',quotedMessage:{conversation:'*Nexus* anterior'}}}};
  await bot.deliver('notify',echo);assert.equal(bot.aiHandled.length,0);
+});
+
+test('dos stickers sin texto llegan juntos al chatbot, con IDs distintos y una sola salida', async()=>{
+ const batches=[];
+ const bot=await startBot(noop,{chatbotEnabled:true,assistantHandler:async(_m,_s,reply,_g,_b,_o,entries)=>{
+   batches.push(entries.map(x=>x.key.id).join(','));
+   return reply('respuesta conjunta');
+ }});
+ const one=message('visual-one'),two=message('visual-two');
+ one.message={stickerMessage:{mimetype:'image/webp'}};
+ two.message={stickerMessage:{mimetype:'image/webp'}};
+ await bot.deliver('notify',one,two);
+ assert.deepEqual(batches,['visual-one,visual-two']);
+ assert.equal(bot.sent.filter(x=>x.content?.text==='*Nexus* respuesta conjunta').length,1);
+ assert.equal(bot.handled.length,0);
 });
