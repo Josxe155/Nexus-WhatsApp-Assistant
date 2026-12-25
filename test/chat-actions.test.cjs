@@ -101,3 +101,14 @@ test('retirada con verificación asíncrona solo sobre respuesta propia citada',
  await executeAction({...f,action,chatId:peer,message,owner:true,allow:()=>true,canRecall:async()=>true});
  assert.equal(f.sent[0].content.delete.id,'bot-proof');
 });
+
+test('formato WhatsApp convierte negrita, encabezados y tachado sin modificar código',()=>{
+ const {formatWhatsAppText}=require('../services/own-message-audit');
+ const source='## **Análisis**\n**Ganaste** y __bien__. ~~error~~\n[Fuente](https://example.invalid)\n'+String.fromCharCode(96).repeat(3)+'js\nconst x = 2 ** 3;\n'+String.fromCharCode(96).repeat(3);
+ const out=formatWhatsAppText(source);
+ assert.ok(out.startsWith('*Análisis*'));
+ assert.match(out,/\*Ganaste\* y \*bien\*\. ~error~/);
+ assert.match(out,/Fuente: https:\/\/example.invalid/);
+ assert.match(out,/const x = 2 \*\* 3;/);
+ assert.doesNotMatch(out,/##|\*\*Ganaste/);
+});

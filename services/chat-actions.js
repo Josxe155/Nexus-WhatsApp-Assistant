@@ -1,5 +1,6 @@
 'use strict';
 const {unwrapMessage}=require('../utils/common');
+const {cleanOutput,formatWhatsAppText}=require('./own-message-audit');
 const privateChat=jid=>/^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(String(jid||''));
 const normalize=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 const clean=s=>String(s||'').trim();
@@ -97,7 +98,7 @@ async function executeAction({action,chatId,message,sock,owner=false,canRecall=(
    if(action.type==='recall')content={delete:key};
    else{
      if(!action.text||action.text.length>4000){await reply('Indica el nuevo texto, con hasta 4000 caracteres.');return true;}
-     content={text:'*Nexus* '+action.text,edit:key};
+     content={text:formatWhatsAppText(cleanOutput('*Nexus* '+action.text)),edit:key};
    }
  }else if(action.type==='contact'){
    await reply('Comparte contactos únicamente desde tu chat personal, con destinatario concreto y una confirmación citada.');

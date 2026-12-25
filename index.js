@@ -19,7 +19,7 @@ const { parseContactIntent,isContactConfirmation,handleContactApproval }=require
 const { parseAction,executeAction }=require('./services/chat-actions');
 const { parseWebSearch }=require('./services/web-search');
 const { createReminderService, isReminderRequest }=require('./services/reminders');
-const { cleanOutput,notifyOwner:baseNotifyOwner,createOwnAudit }=require('./services/own-message-audit');
+const { cleanOutput,formatWhatsAppText,notifyOwner:baseNotifyOwner,createOwnAudit }=require('./services/own-message-audit');
 const { createAdminGroup }=require('./services/admin-group');
 const { parseLabel }=require('./services/owner-labels');
 const { createContactNames }=require('./services/contact-names');
@@ -334,7 +334,7 @@ async function handleAdminGroup(message,session,body,live){
   }
   if(!await adminGroup.authorized(sock,jid))return true;
   const reply=async text=>{
-    const sent=await adminGroup.send(sock,{text:cleanOutput('*Nexus* '+text)},jid,{quoted:message});
+    const sent=await adminGroup.send(sock,{text:formatWhatsAppText(cleanOutput('*Nexus* '+text))},jid,{quoted:message});
     rememberAssistantReply(jid,sent.key.id,'text');return sent;
   };
   if(labelCommand){
@@ -474,7 +474,7 @@ async function handleMessage(message, session, live = false) {
   };
   const reply = async (txt, {skipTyping=false} = {}) => {
     try {
-      const content = { text: plugin===assistantPlugin?cleanOutput(`*Nexus* ${txt}`):`*Nexus* ${txt}` };
+      const content = { text: plugin===assistantPlugin?formatWhatsAppText(cleanOutput(`*Nexus* ${txt}`)):`*Nexus* ${txt}` };
       if (plugin === assistantPlugin) {
         if (!skipTyping && !await showAssistantTyping()) return;
         const sent = await sendAssistantMessage(session.sock, chatId, content, { quoted: message });

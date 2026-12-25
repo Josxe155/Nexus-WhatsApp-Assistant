@@ -106,7 +106,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './services/web-search': {parseWebSearch:()=>null},
     './services/reminders': {isReminderRequest:()=>false,createReminderService:()=>({start(){},handle:async()=>null})},
     './services/health': {updateConnection:()=>{},startHeartbeat:()=>{}},
-    './services/own-message-audit': {cleanOutput:t=>t,notifyOwner:async()=>{},createOwnAudit:()=>async()=>{}},
+    './services/own-message-audit': {cleanOutput:t=>t,formatWhatsAppText:t=>t,notifyOwner:async()=>{},createOwnAudit:()=>async()=>{}},
 
     './services/nwa-chatbot': { hasMedia: () => false },
     './services/provider-status': { checkProviders: async () => {} },

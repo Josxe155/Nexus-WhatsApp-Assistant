@@ -9,6 +9,24 @@ function cleanOutput(value){
   .replace(/(?:gsk_[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:RSA |EC )?PRIVATE KEY-----|$))/g,'[dato protegido]')
   .replace(/^\*Nexus\*(?:\s+\*Nexus\*)+/i,'*Nexus*').trim();
 }
+// Adaptar Markdown de modelos a la sintaxis de WhatsApp sin modificar código.
+function formatWhatsAppText(value){
+ const input=String(value||'');
+ const pieces=input.split(/(\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)|\x60[^\x60\n]+\x60)/g);
+ return pieces.map((part,i)=>{
+  if(i%2)return part.replace(/^\x60\x60\x60[A-Za-z0-9_+-]+\n/,'\x60\x60\x60\n');
+  return part
+   .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,'$1: $2')
+   .replace(/\*\*\*([^*\n]+)\*\*\*/g,'*_$1_*')
+   .replace(/\*\*([^*\n]+)\*\*/g,'*$1*')
+   .replace(/__([^_\n]+)__/g,'*$1*')
+   .replace(/~~([^~\n]+)~~/g,'~$1~')
+   .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]*$/gm,(_,title)=>{
+     const clean=title.trim().replace(/^\*+|\*+$/g,'').replace(/\*/g,'');
+     return clean?'*'+clean+'*':'';
+   });
+ }).join('').trim();
+}
 function preview(value){return cleanOutput(value).slice(0,300)||'(contenido protegido o vacío)';}
 async function notifyOwner(sock,{action,reason,id,text},resolveOwnerDestination=null,registerSent=()=>{}){
  const jid=resolveOwnerDestination?await resolveOwnerDestination(sock):bare(sock?.user?.id);
@@ -56,4 +74,4 @@ function createOwnAudit({notify=notifyOwner}={}){
   }catch{logger.warn?.('[NWA] No se pudo confirmar la corrección propia; no se reintenta.');}
  };
 }
-module.exports={cleanOutput,notifyOwner,createOwnAudit};
+module.exports={cleanOutput,formatWhatsAppText,notifyOwner,createOwnAudit};
