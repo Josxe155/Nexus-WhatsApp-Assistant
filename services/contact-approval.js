@@ -9,11 +9,14 @@ const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
 // Ecuador es la región predeterminada del propietario; no inferir otro país.
 const phone=s=>{
  const value=String(s||'').trim().replace(/[\s()-]/g,'');
- if(/^\+[1-9]\d{7,14}$/.test(value))return value.slice(1);
- if(/^00[1-9]\d{7,14}$/.test(value))return value.slice(2);
- if(/^09\d{8}$/.test(value)||/^0[2-7]\d{7}$/.test(value))return '593'+value.slice(1);
- if(/^593\d{8,9}$/.test(value))return value;
- return null;
+ let number=null;
+ if(/^\+[1-9]\d{7,14}$/.test(value))number=value.slice(1);
+ else if(/^00[1-9]\d{7,14}$/.test(value))number=value.slice(2);
+ else if(/^09\d{8}$/.test(value)||/^0[2-7]\d{7}$/.test(value))number='593'+value.slice(1);
+ else if(/^593\d{8,9}$/.test(value))number=value;
+ if(!number)return null;
+ const parsed=parsePhoneNumberFromString('+'+number);
+ return parsed?.isPossible()&&parsed.number==='+'+number?number:null;
 };
 const countryNames=new Intl.DisplayNames(['es'],{type:'region'});
 const countries=new Map(getCountries().flatMap(code=>[[norm(countryNames.of(code)),code],[norm(code),code]]));
@@ -38,6 +41,12 @@ function nationalNumber(value,country){
  // El país de un número no demuestra la nacionalidad de su titular.
  if(!parsed||!parsed.isPossible()||parsed.countryCallingCode!==getCountryCallingCode(country)||parsed.country&&parsed.country!==country)return null;
  return parsed.number.slice(1);
+}
+// Un número incluido explícitamente en el OK tiene prioridad; nunca caer
+// silenciosamente en el número anterior ante una corrección inválida.
+function approvedNumber(peer,supplied){
+ if(peer.country)return nationalNumber(supplied,peer.country);
+ return supplied!==undefined?phone(supplied):peer.number;
 }
 const pending=new Map();
 const peerPending=new Map(),peerRecent=new Map();let peerGlobal=[];
@@ -86,7 +95,7 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
     peerPending.delete(quoteId(message));await reply('Solicitud rechazada. No se compartió ningún contacto.');return true;
    }
    const supplied=String(text||'').match(/^ok\s+(\+?[\d ()-]+)[.! ]*$/i);
-   const number=peer.country?nationalNumber(supplied?.[1],peer.country):peer.number||phone(supplied?.[1]);
+   const number=approvedNumber(peer,supplied?.[1]);
    const card=safeCard(peer.name,number);
    if(!card){await reply(peer.country?'Indica un número válido para '+countryNames.of(peer.country)+' (+'+getCountryCallingCode(peer.country)+') en un OK citado.':'No consta un número autorizado. Cita la solicitud original y responde OK +código de país y número (o un número local de Ecuador), solo si tienes consentimiento para compartir ese contacto.');return true;}
    peerPending.delete(quoteId(message));
@@ -125,12 +134,12 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
  const a=aliases();
  const contact=numberFor(intent.contact,a.contactos);
  const destination=numberFor(intent.to,a.destinatarios);
- if(intent.number&&phone(intent.number))contact.number=phone(intent.number);
+ if(intent.number)contact.number=phone(intent.number);
  const name=contact.name||'';
  const reason=String(intent.reason||'').trim().slice(0,200);
  const card=safeCard(name,contact.number);
  if(!card||!destination.number||!reason){
-   await reply('Indica dos números y el motivo si los nombres no están en tu lista privada autorizada. Ejemplo: «envía contacto Ana | +593000000000 | +593111111111 | motivo». No busco tu agenda.');
+   await reply('Indica dos números y el motivo si los nombres no están en tu lista privada autorizada. Ejemplo: «envía contacto Nombre | +código y número del contacto | +código y número del destinatario | motivo». No busco tu agenda.');
    return true;
  }
  const to=destination.number+'@s.whatsapp.net';
@@ -142,7 +151,7 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
 }
 function ownNumberEquals(sock,jid){return [sock?.user?.id,sock?.user?.lid].filter(Boolean).map(bare).includes(jid);}
 
-async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDestination,registerSent=()=>{},reply,now=Date.now()}){
+async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDestination,registerSent=()=>{},reply,enabled=async()=>true,now=Date.now()}){
  if(!['contact-request','contact-request-followup'].includes(action?.type))return false;
  if(!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(bare(chatId))||message?.key?.fromMe||isSelf(sock,chatId))return false;
  if(action.type==='contact-request-followup'){
@@ -158,6 +167,7 @@ async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDe
  }
  const dest=await resolveOwnerDestination?.(sock);
  if(!dest||!/^\d+(?:-\d+)?@g\.us$/.test(dest)){await reply('No puedo solicitar la autorización al propietario en este momento.');return true;}
+ if(!await enabled())return true;
  if(peerGlobal.length>=6||peerPending.size>=20||now-(peerRecent.get(chatId)||0)<600000){await reply('Ya hay una solicitud reciente. Espera la autorización.');return true;}
  peerRecent.set(chatId,now);if(peerRecent.size>256)peerRecent.delete(peerRecent.keys().next().value);peerGlobal.push(now);
  const number=numberFor(name,aliases().contactos).number;
@@ -170,7 +180,7 @@ async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDe
  }catch{await reply('No pude confirmar la solicitud al propietario. No la repetiré automáticamente.');}
  return true;
 }
-async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDestination,registerSent=()=>{},reply,canRecall=()=>false,now=Date.now()}){
+async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDestination,registerSent=()=>{},reply,canRecall=()=>false,enabled=async()=>true,now=Date.now()}){
  const correction=countryCorrection(text,message);
  if(!correction||message?.key?.fromMe||!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(bare(chatId)))return false;
  if(!correction.country){await reply('Indica el país del número de la tarjeta citada.');return true;}
@@ -185,6 +195,7 @@ async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDes
  if(!group||!/^\d+(?:-\d+)?@g\.us$/.test(group)){await reply('No puedo pedir autorización al propietario ahora.');return true;}
  peerGlobal=peerGlobal.filter(t=>now-t<600000);
  for(const [id,p] of peerPending)if(p.expiresAt<=now)peerPending.delete(id);
+ if(!await enabled())return true;
  const rateKey=chatId+':correction';
  if(peerGlobal.length>=6||peerPending.size>=20||now-(peerRecent.get(rateKey)||0)<600000){await reply('Ya hay una corrección reciente. Espera la decisión del propietario.');return true;}
  peerRecent.set(rateKey,now);if(peerRecent.size>256)peerRecent.delete(peerRecent.keys().next().value);peerGlobal.push(now);
@@ -197,4 +208,4 @@ async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDes
  }catch{await reply('No pude confirmar la solicitud de corrección.');}
  return true;
 }
-module.exports={parseContactIntent,isContactConfirmation,handleContactApproval,requestContactFromPeer,handleCountryCorrection,countryCorrection,nationalNumber};
+module.exports={parseContactIntent,isContactConfirmation,handleContactApproval,requestContactFromPeer,handleCountryCorrection,countryCorrection,nationalNumber,approvedNumber};

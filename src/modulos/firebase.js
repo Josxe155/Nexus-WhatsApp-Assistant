@@ -7,7 +7,9 @@
 // Si faltan credenciales, Nexus NO se cae; solo trabaja sin Firebase.
 // =====================================================
 
-import admin from 'firebase-admin';
+import { initializeApp, cert } from 'firebase-admin/app';
+import { getDatabase } from 'firebase-admin/database';
+import { getFirestore } from 'firebase-admin/firestore';
 import { CONFIG } from '../configuracion.js';
 import { log } from './consola.js';
 
@@ -18,7 +20,7 @@ let firebaseDisponible = false;
 let intentoIniciado = false;
 
 function tienePlaceholder(valor = '') {
-  return !valor || String(valor).includes('PEGA_AQUI') || String(valor).includes('-----BEGIN PRIVATE KEY-----\nPEGA_AQUI');
+  return !valor || String(valor).includes('PEGA_AQUI');
 }
 
 export function firebaseActivo() {
@@ -52,13 +54,13 @@ export function iniciarFirebase() {
       private_key: String(serviceAccountConfig.private_key).replace(/\\n/g, '\n')
     };
 
-    app = admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
+    app = initializeApp({
+      credential: cert(serviceAccount),
       databaseURL: CONFIG.firebase.databaseURL || CONFIG.firebase.webConfig?.databaseURL
     });
 
-    dbRealtime = admin.database(app);
-    dbFirestore = admin.firestore(app);
+    dbRealtime = getDatabase(app);
+    dbFirestore = getFirestore(app);
     firebaseDisponible = true;
 
     log.ok('Firebase conectado correctamente. Firestore activo y Realtime Database reservado para blacklist.');

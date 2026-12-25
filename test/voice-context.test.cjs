@@ -10,7 +10,14 @@ function stubLoad(file, mocks) {
   const localRequire = createRequire(filename);
   const module = {exports:{}};
   vm.compileFunction(fs.readFileSync(filename, 'utf8'), ['require','module','__dirname'], {filename})(
-    id => Object.hasOwn(mocks,id) ? mocks[id] : localRequire(id), module, path.dirname(filename));
+    id => {
+      if(Object.hasOwn(mocks,id))return mocks[id];
+      const admin=mocks['firebase-admin'];
+      if(admin&&id==='firebase-admin/app')return {initializeApp:admin.initializeApp,cert:admin.credential.cert};
+      if(admin&&id==='firebase-admin/database')return {getDatabase:admin.database};
+      if(admin&&id==='firebase-admin/firestore')return {getFirestore:admin.firestore,FieldValue:admin.firestore.FieldValue};
+      return localRequire(id);
+    }, module, path.dirname(filename));
   return module.exports;
 }
 test('context stores 32 recent messages and preserves current question under budget', () => {
@@ -49,7 +56,7 @@ test('last global mode wins; owner only, private voice, no groups, full audio', 
   const parts=[], sent=[];
   const text = Array.from({length:700},(_,i)=>'palabra'+i).join(' ');
   const tts = {limpiarParaAudio: s=>s, crearAudioTTS: async (s, options)=>{assert.equal(options.completa,true);parts.push(s);return {buffer:Buffer.from('mock'),mimetype:'audio/ogg; codecs=opus',ptt:true};}};
-  const sock = {sendMessage:async (jid, content)=>sent.push({jid,content})};
+  const sock = {sendMessage:async (jid, content)=>{sent.push({jid,content});return {key:{id:'audio-'+sent.length}};}};
   await voice.sendVoiceReply(sock,msg,text,{loadTTS:async()=>tts});
   assert.ok(parts.length>4);
   assert.equal(parts.join(' '),text);
@@ -252,4 +259,32 @@ test('una ráfaga de dos stickers analiza ambos y genera una sola réplica conju
  assert.equal(out,'Jaja, entre la calle y el enojo diario, no hay descanso.');
  assert.equal(history[0].attachments.length,2);
  assert.match(engine.contextualPrompt('¿qué mandé?',history),/te falta calle/);
+});
+
+test('mute durante un lote multimedia impide procesar el adjunto siguiente y guardar memoria',async()=>{
+ let active=true,calls=[],writes=0;
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>active?'t':null,isChatMuted:async()=>!active,getHistory:async()=>[],saveHistory:async()=>{writes++;return true;}}});
+ const jid='100@s.whatsapp.net',msg=id=>({key:{remoteJid:jid,id},message:{stickerMessage:{}}});
+ const opts={loadIntelligence:async()=>({responderImagenConIA:async input=>{calls.push(input.buffer.toString());active=false;return 'uno';},responderTextoConIA:async()=>{throw Error('no sintetizar tras mute')}}),
+ loadFiles:async()=>({prepararContenidoUsuario:async(_s,m)=>({tipo:'sticker',texto:'Sticker',userText:'',buffer:Buffer.from(m.key.id),mimeType:'image/webp'})})};
+ assert.equal(await engine.respond(jid,jid,msg('two'),null,'',[msg('one'),msg('two')],opts),null);
+ assert.deepEqual(calls,['one']);assert.equal(writes,0);
+});
+test('un historial con entradas dañadas no rompe la respuesta ni el presupuesto',()=>{
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{HISTORY_LIMIT:32}});
+ const result=engine.contextualPrompt('pregunta nueva',[null,{role:'fake',content:'ignorar'},{role:'user',content:'texto válido',attachments:[null,{tipo:'imagen',descripcion:'descripción'}]}]);
+ assert.match(result,/texto válido/);assert.doesNotMatch(result,/ignorar/);assert.match(result,/pregunta nueva$/);
+});
+test('una nota de voz sin ACK detiene la secuencia y no reintenta',async()=>{
+ const voice=stubLoad('services/voice.js',{'./firebase':{getChatbotMode:async()=> 'voice',isChatMuted:async()=>false}});
+ let sent=0,known=0;
+ await assert.rejects(()=>voice.sendVoiceReply({sendMessage:async()=>{sent++;return {};}},{key:{remoteJid:'100@s.whatsapp.net'}},'palabra '.repeat(200),{onSent:()=>known++,loadTTS:async()=>({limpiarParaAudio:t=>t,crearAudioTTS:async()=>({buffer:Buffer.from('fixture'),mimetype:'audio/ogg',ptt:true})})}),/sin confirmación/);
+ assert.equal(sent,1);assert.equal(known,0);
+});
+
+test('Firebase Admin instalado expone las entradas modulares requeridas, sin abrir una conexión real',()=>{
+ const app=require('firebase-admin/app'),db=require('firebase-admin/database'),fs=require('firebase-admin/firestore');
+ assert.equal(typeof app.initializeApp,'function');
+ assert.equal(typeof app.cert,'function');assert.equal(typeof db.getDatabase,'function');
+ assert.equal(typeof fs.getFirestore,'function');assert.equal(typeof fs.FieldValue.serverTimestamp,'function');
 });

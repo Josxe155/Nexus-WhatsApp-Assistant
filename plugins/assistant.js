@@ -165,11 +165,11 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     if(liveAction&&message.key.fromMe&&await handleContactApproval({message,text:prompt,sock,chatId,owner,reply,registerSent,canSend:async jid=>!await isChatMuted(jid)}))return;
     if(stickerHelpRequested(prompt))return reply(stickerHelp);
     if(/\b(?:crea(?:r|me|s)?|crees|haz(?:me)?|hagas|hacer(?:me)?|genera(?:r|s|me)?|generes|realiza(?:r|s)?|realices|dibuja(?:r|me)?|edita(?:r)?|modifica(?:r)?)\b[^\n]{0,60}\b(?:imagen(?:es)?|foto(?:s)?|dibujo(?:s)?|ilustraci[oó]n)\b/iu.test(prompt))return reply('No puedo crear ni editar imágenes. Sí puedo analizar las imágenes que me envíes.');
-    if(liveAction&&typeof handleCountryCorrection==='function'&&await handleCountryCorrection({message,text:prompt,chatId,sock,resolveOwnerDestination,registerSent,reply,canRecall}))return;
+    if(liveAction&&typeof handleCountryCorrection==='function'&&await handleCountryCorrection({message,text:prompt,chatId,sock,resolveOwnerDestination,registerSent,reply,canRecall,enabled}))return;
     const action=parseAction(prompt);
     if(action){
       if(!liveAction)return;
-      if(['contact-request','contact-request-followup'].includes(action.type)&&typeof requestContactFromPeer==='function'&&await requestContactFromPeer({action,chatId,message,sock,resolveOwnerDestination,registerSent,reply}))return;
+      if(['contact-request','contact-request-followup'].includes(action.type)&&typeof requestContactFromPeer==='function'&&await requestContactFromPeer({action,chatId,message,sock,resolveOwnerDestination,registerSent,reply,enabled}))return;
       return await executeAction({action,chatId,message,sock,owner,canRecall,enabled,reply,registerSent,notifyOwner});
     }
     if(reminderService&&liveAction&&(!message.key.fromMe||selfChat)){
@@ -202,7 +202,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
           await sendVoiceReply(sock,message,answer,{onSent:registerSent});
         } catch (_) {
           console.warn('[TTS] No se pudo enviar una respuesta de voz.');
-          if (await getChatbotMode()==='voice') await reply('No pude generar la nota de voz. Puedes usar #on para recibir texto.',{skipTyping:true});
+          if (await getChatbotMode()==='voice') await reply('No pude confirmar la entrega completa del audio. No lo repetiré automáticamente.',{skipTyping:true});
         }
       } else if (mode === 'text') { const sent=await reply(answer); if(liveAction&&sent?.key?.id)await maybeReact({chatId,message,sock,text:prompt,enabled}); }
     }

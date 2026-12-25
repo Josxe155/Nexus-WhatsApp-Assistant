@@ -37,18 +37,18 @@ test('edición y retirada solo operan sobre la IA verificada, no mensajes del du
 });
 test('contacto solo se entrega tras OK del dueño citando su confirmación concreta',async()=>{
  const f=fixture(),message={key:{fromMe:true,id:'intent'}};
- const text='Nexus, quiero enviar el contacto de Ana (+593 000 000 000) a Luis (+593 111 111 111) por permiso de Ana';
+ const text='Nexus, quiero enviar el contacto de Ana (+593 900 000 000) a Luis (+593 911 111 111) por permiso de Ana';
  assert.ok(parseContactIntent(text));
  await handleContactApproval({...f,message,text,chatId:owner,owner:true});
  assert.equal(f.sent.length,0);assert.match(f.replies[0],/Confirmar tarjeta/);
  assert.equal(isContactConfirmation({message:quote('incorrecto'),text:'OK',sock:f.sock,chatId:owner}),false);
  await handleContactApproval({...f,message:quote('reply-1'),text:'OK',chatId:owner,owner:true});
- assert.equal(f.sent.length,1);assert.equal(f.sent[0].jid,('5931'+'11111111'+'@s.whatsapp.net'));
+ assert.equal(f.sent.length,1);assert.equal(f.sent[0].jid,('5939'+'11111111'+'@s.whatsapp.net'));
  assert.match(f.sent[0].content.contacts.contacts[0].vcard,/FN:Ana/);
  await handleContactApproval({...f,message:quote('reply-1'),text:'OK',chatId:owner,owner:true});assert.equal(f.sent.length,1);
 });
 test('contacto cancelado y solicitante ajeno nunca reciben tarjeta',async()=>{
- const f=fixture(),text='envía contacto Ana | +593000000000 | +593111111111 | cita';
+ const f=fixture(),text='envía contacto Ana | +593900000000 | +593911111111 | cita';
  await handleContactApproval({...f,message:{key:{fromMe:false}},text,chatId:peer,owner:false});
  assert.equal(f.sent.length,0);
  await handleContactApproval({...f,message:{key:{fromMe:true}},text,chatId:owner,owner:true});
@@ -123,12 +123,12 @@ test('solicitud ajena pide autorización en registro y nunca comparte una tarjet
  await requestContactFromPeer({...f,action:parseAction('pídele la autorización'),chatId:requester,message:{key:{fromMe:false}},resolveOwnerDestination:async()=>group});
  assert.equal(f.sent.length,1);assert.match(f.replies.at(-1),/Ya solicité/);
  const approval=quote('output-1');
- assert.equal(isContactConfirmation({message:quote('output-1',false),text:'OK +593000000000',sock:f.sock,chatId:group,adminAuthorized:true}),false);
+ assert.equal(isContactConfirmation({message:quote('output-1',false),text:'OK +593900000000',sock:f.sock,chatId:group,adminAuthorized:true}),false);
  await handleContactApproval({...f,message:approval,text:'OK',chatId:group,owner:true,adminAuthorized:true});
  assert.equal(f.sent.length,1);assert.match(f.replies.at(-1),/No consta un número/);
- await handleContactApproval({...f,message:approval,text:'OK +593000000000',chatId:group,owner:true,adminAuthorized:true});
+ await handleContactApproval({...f,message:approval,text:'OK +593900000000',chatId:group,owner:true,adminAuthorized:true});
  assert.equal(f.sent.length,2);assert.equal(f.sent[1].jid,requester);assert.ok(f.sent[1].content.contacts);
- await handleContactApproval({...f,message:approval,text:'OK +593000000000',chatId:group,owner:true,adminAuthorized:true});
+ await handleContactApproval({...f,message:approval,text:'OK +593900000000',chatId:group,owner:true,adminAuthorized:true});
  assert.equal(f.sent.length,2);
 });
 
@@ -189,4 +189,26 @@ test('un país ya autorizado en la tarjeta citada no exige una segunda aprobaci�
  await handleCountryCorrection({...f,message,text:'la persona es de Ecuador',chatId,canRecall:async(_j,id,op)=>id==='already-authorized'&&['contact','contact:EC'].includes(op),resolveOwnerDestination:async()=>'126@g.us'});
  assert.equal(f.sent.length,0);
  assert.match(f.replies[0],/No hace falta otra autorización/);
+});
+
+test('OK con número explícito nunca autoriza accidentalmente el número anterior',()=>{
+ const {approvedNumber}=require('../services/contact-approval');
+ assert.equal(approvedNumber({number:'593900000000'},undefined),'593900000000');
+ assert.equal(approvedNumber({number:'593900000000'},'+50255555555'),'50255555555');
+ assert.equal(approvedNumber({number:'593900000000'},'0123456789'),null);
+ assert.equal(approvedNumber({number:'593900000000'},'+999123456789'),null);
+});
+test('respuestas legítimas idénticas a dos consultas diferentes no son retiradas',async()=>{
+ const f=fixture(),audit=createOwnAudit(),expected='*Nexus* Hola',base={...f,chatId:peer,expected,canRecall:()=>true,logger:{info(){},warn(){}}};
+ await audit({...base,sourceId:'a',sent:{key:{id:'one'},message:{conversation:expected}}});
+ await audit({...base,sourceId:'b',sent:{key:{id:'two'},message:{conversation:expected}}});
+ assert.equal(f.sent.length,0);
+ await audit({...base,sourceId:'a',sent:{key:{id:'copy'},message:{conversation:expected}}});
+ assert.equal(f.sent[0].content.delete.id,'copy');
+});
+
+test('silenciar antes de que se confirme la ruta impide enviar solicitud de contacto',async()=>{
+ const f=fixture(),chatId='469@lid';
+ await requestContactFromPeer({...f,action:parseAction('pásame el contacto de Persona Ejemplo'),chatId,message:{key:{fromMe:false}},resolveOwnerDestination:async()=>'127@g.us',enabled:async()=>false});
+ assert.equal(f.sent.length,0);
 });

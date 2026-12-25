@@ -479,7 +479,7 @@ async function handleMessage(message, session, live = false) {
         const sent = await sendAssistantMessage(session.sock, chatId, content, { quoted: message });
         rememberSent(sent?.key?.id);
         rememberAssistantReply(chatId,sent?.key?.id);
-        if(sent?.key?.id)void ownAudit({sock:session.sock,chatId,sent,sourceId:message.key.id,expected:content.text,canRecall,logger,allowSameText:!body.startsWith('#')});
+        if(sent?.key?.id)void ownAudit({sock:session.sock,chatId,sent,sourceId:message.key.id,expected:content.text,canRecall,logger});
         return sent;
       }
       return await session.sock.sendMessage(chatId, content, { quoted: message });

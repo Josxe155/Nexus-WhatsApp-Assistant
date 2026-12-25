@@ -93,3 +93,11 @@ test('un lote agrupa petición de recado y continuación, sin enviar a contactos
  assert.match(await f.req('Oye Nexus dile a Ejemplo algo\nSí dile que tiene que estudiar','200@s.whatsapp.net',{resolveOwnerDestination:route}),/Le envié/);
  assert.equal(f.sent.length,1);assert.equal(f.sent[0].jid,'123@g.us');
 });
+
+test('si el envío de un recado queda incierto, la misma solicitud no se repite',async()=>{
+ const f=fixture();let attempts=0;
+ const sock={user:{id:'100@s.whatsapp.net'},sendMessage:async()=>{attempts++;throw Error('ACK incierto');}};
+ const extra={sock};
+ assert.match(await f.req('#recado prueba','200@s.whatsapp.net',extra),/No pude confirmar/);
+ await f.req('#recado prueba','200@s.whatsapp.net',extra);assert.equal(attempts,1);
+});

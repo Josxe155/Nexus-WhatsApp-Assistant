@@ -114,6 +114,7 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
   // Reservar antes del await para evitar duplicados concurrentes.
   bounded(recent,key,now);
   if(eventKey)bounded(recent,eventKey,now);
+  let attempted=false;
   try {
     const sender=String(senderId||chatId).replace(/:\d+@/,'@');
     let who=privateJid(sender)?sender:'contacto privado';
@@ -126,14 +127,16 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
     }catch{}
     const dest=resolveOwnerDestination?await resolveOwnerDestination(sock):self;
     if(!dest)throw new Error('Registro administrativo no verificado');
+    if(!await enabled())throw new Error('Recados pausados');
+    attempted=true;
     const result=await sock.sendMessage(dest,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
     if(!result?.key?.id)throw new Error('Envío no confirmado');
     onSent(dest,result.key.id,'text');
     pending.delete(key);
     return 'Le envié tu recado a '+profile.display+'. Podrá verlo cuando abra su WhatsApp.';
   }catch{
-    recent.delete(key);if(eventKey)recent.delete(eventKey);
-    return 'No pude entregar tu recado. Intenta más tarde.';
+    if(!attempted){recent.delete(key);if(eventKey)recent.delete(eventKey);return 'No pude entregar tu recado. Intenta más tarde.';}
+    return 'No pude confirmar la entrega del recado. No lo repetiré automáticamente.';
   }
 }
 function isOwnerIdentityRequest(text){

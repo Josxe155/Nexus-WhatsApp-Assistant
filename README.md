@@ -160,3 +160,7 @@ El contexto de cada interlocutor utiliza su identificador de WhatsApp internamen
 Si el destinatario cita una tarjeta de Nexus y dice «la persona es de Guatemala», Nexus reconoce el país y solicita una nueva autorización con el número correcto. Si la tarjeta citada ya está autorizada con el mismo país, no solicita otra aprobación; si cambia el número, necesita otro OK. No cambia el prefijo de un número ajeno por suposición; después de aprobar se envía una tarjeta corregida y se intenta retirar solo la tarjeta propia anterior. El prefijo identifica el plan telefónico, no la nacionalidad.
 
 Pedir «crea un sticker» en lenguaje natural muestra los comandos existentes #s, #s+a y #menu; no ejecuta ni modifica el creador de stickers.
+
+### Mantenimiento de dependencias
+
+Firebase Admin usa las entradas modulares de la versión 14.7.0 (`firebase-admin/app`, `firebase-admin/database` y `firebase-admin/firestore`). La auditoría de dependencias de esta revisión reportó cero vulnerabilidades conocidas; vuelve a ejecutar `npm audit --omit=dev` al actualizar dependencias. No se modifican las bibliotecas ni la implementación del creador de stickers.

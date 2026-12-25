@@ -30,7 +30,8 @@ async function sendVoiceReply(sock, message, text, { onSent=()=>{}, loadTTS = ()
     const audio = await tts.crearAudioTTS(piece, { completa: true });
     if (!await voiceEnabled(jid)) return false;
     const sent=await sock.sendMessage(jid, { audio: audio.buffer, mimetype: audio.mimetype, ptt: audio.ptt }, { quoted: message });
-    if(sent?.key?.id)onSent(jid,sent.key.id,'audio');
+    if(!sent?.key?.id)throw new Error('Nota de voz sin confirmación; no se continuará ni se reintentará automáticamente.');
+    onSent(jid,sent.key.id,'audio');
   }
   return true;
 }

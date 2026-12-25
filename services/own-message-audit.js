@@ -1,5 +1,4 @@
 'use strict';
-const crypto=require('node:crypto');
 const privateJid=jid=>/^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(String(jid||''));
 const bare=jid=>String(jid||'').replace(/:\d+@/,'@');
 function cleanOutput(value){
@@ -38,25 +37,19 @@ async function notifyOwner(sock,{action,reason,id,text},resolveOwnerDestination=
  }catch{return false;}
 }
 function createOwnAudit({notify=notifyOwner}={}){
- const seen=new Map();const recentByChat=new Map();
- return async function auditOwnReply({sock,chatId,sent,sourceId,expected,canRecall,logger=console,allowSameText=false,now=Date.now()}){
+ const seen=new Map();
+ return async function auditOwnReply({sock,chatId,sent,sourceId,expected,canRecall,logger=console}){
   const id=sent?.key?.id;
   if(!privateJid(chatId)||!id||!sourceId||!canRecall?.(chatId,id,'recall'))return;
   const key=chatId+':'+sourceId;
   const previous=seen.get(key);
-  seen.delete(key);seen.set(key,id);
-  if(seen.size>500)seen.delete(seen.keys().next().value);
+  // Solo el mismo mensaje de entrada es prueba de duplicado.
+  // Una respuesta igual a otra consulta no debe desaparecer.
+  if(!previous){seen.set(key,id);if(seen.size>500)seen.delete(seen.keys().next().value);}
   const actual=sent?.message?.conversation||sent?.message?.extendedTextMessage?.text||expected;
   const sanitized=cleanOutput(actual);
-  const fingerprint=crypto.createHash('sha256').update(sanitized).digest('hex');
-  const recent=recentByChat.get(chatId);
-  const sameText=allowSameText&&recent&&recent.id!==id&&recent.fingerprint===fingerprint&&now-recent.at<15000;
-  if(!sameText&&allowSameText){
-    recentByChat.delete(chatId);recentByChat.set(chatId,{id,fingerprint,at:now});
-    if(recentByChat.size>500)recentByChat.delete(recentByChat.keys().next().value);
-  }
   let reason='',action='',content;
-  if((previous&&previous!==id)||sameText){reason=previous&&previous!==id?'Respuesta duplicada para el mismo mensaje de entrada.':'Respuesta idéntica repetida en este chat en un intervalo muy breve.';action='Retirada para todos';content={delete:{remoteJid:chatId,id,fromMe:true}};}
+  if(previous&&previous!==id){reason='Respuesta duplicada para el mismo mensaje de entrada.';action='Retirada para todos';content={delete:{remoteJid:chatId,id,fromMe:true}};}
   else if(actual!==sanitized&&(/<(?:think|reasoning)>|gsk_|sk-or-v1-|AIza|PRIVATE KEY-----/i.test(actual))){
    reason='La respuesta enviada contenía información técnica o sensible que no debía aparecer.';action='Retirada para todos';
    content={delete:{remoteJid:chatId,id,fromMe:true}};

@@ -1,6 +1,8 @@
 'use strict';
 
-const admin = require('firebase-admin');
+const {initializeApp,cert}=require('firebase-admin/app');
+const {getDatabase}=require('firebase-admin/database');
+const {getFirestore,FieldValue}=require('firebase-admin/firestore');
 const crypto = require('crypto');
 const config = require('../config');
 
@@ -20,6 +22,7 @@ function serializeState(fn) {
   return operation;
 }
 const mutedChatsCache = new Map();
+function boundMutedCache(){if(mutedChatsCache.size>1000)mutedChatsCache.delete(mutedChatsCache.keys().next().value);}
 const privacyCache = new Map();
 let globalMemoryVersion=0;
 const chatMemoryVersions=new Map();
@@ -38,13 +41,13 @@ async function initializeFirebase() {
     const databaseURL = config.FIREBASE?.DATABASE_URL;
     if (!databaseURL) throw new Error('FIREBASE_DATABASE_URL es obligatorio para Realtime Database.');
     const serviceAccount = parseServiceAccount();
-    app = admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
+    app ||= initializeApp({
+      credential: cert(serviceAccount),
       databaseURL,
       projectId: serviceAccount.project_id || config.FIREBASE?.PROJECT_ID,
     });
-    rtdb = admin.database(app);
-    firestore = admin.firestore(app);
+    rtdb = getDatabase(app);
+    firestore = getFirestore(app);
     console.log('[Firebase] Realtime Database y Cloud Firestore inicializados.');
     return { rtdb, firestore };
   })().catch((error) => {
@@ -70,6 +73,7 @@ async function isOwnerMuted(chatId) {
   if(version!==(chatMemoryVersions.get(key)||0)&&mutedChatsCache.has(key))return mutedChatsCache.get(key).value;
   const value = snap.exists() && snap.val() === true;
   mutedChatsCache.set(key, { value, expiresAt: Date.now() + STATE_CACHE_MS });
+  boundMutedCache();
   return value;
 }
 async function isPrivacyOptOut(chatId){
@@ -109,6 +113,7 @@ async function setChatMuted(chatId, muted) {
     if (muted) await ref.set(true);
     else await ref.remove();
     mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });
+    boundMutedCache();
     chatMemoryVersions.set(key,(chatMemoryVersions.get(key)||0)+1);
   });
 }
@@ -164,7 +169,7 @@ async function getHistory(chatId, senderId) {
   const id = safeKey(`${chatId}:${senderId}`);
   const snap = await firestore.collection('nexus_conversations').doc(id).get();
   const history = snap.exists ? snap.get('messages') : [];
-  return Array.isArray(history) ? history.slice(-HISTORY_LIMIT) : [];
+  return Array.isArray(history) ? history.slice(-HISTORY_LIMIT).filter(x=>x&&['user','assistant'].includes(x.role)&&typeof x.content==='string') : [];
 }
 async function saveHistory(chatId, senderId, messages, token) {
   requireReady();
@@ -174,7 +179,7 @@ async function saveHistory(chatId, senderId, messages, token) {
     const id = safeKey(`${chatId}:${senderId}`);
     await firestore.collection('nexus_conversations').doc(id).set({
       messages: messages.slice(-HISTORY_LIMIT),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
     return true;
   });
