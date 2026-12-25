@@ -1,12 +1,12 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {classifyCallPolicy,createCallPolicy,isExemptContact}=require('../services/call-policy');
+const {classifyCallPolicy,createCallPolicy,isExemptContact,callRejectionNotice,RING_MS}=require('../services/call-policy');
 const good='123456789',friend='987654321',now=Date.now();
 const calls=[];
-const fixture=()=>{
+const fixture=({wait=async()=>{},clock=()=>now}={})=>{
  let mode=false;const rejected=[];
- const policy=createCallPolicy({getMode:async()=>mode,setMode:async v=>mode=v,load:()=>new Set([friend]),now:()=>now,logger:{info(){},warn(){}}});
+ const policy=createCallPolicy({getMode:async()=>mode,setMode:async v=>mode=v,load:()=>new Set([friend]),now:clock,wait,logger:{info(){},warn(){}}});
  const sock={rejectCall:async(id,jid)=>{rejected.push({id,jid});},signalRepository:{lidMapping:{getPNForLID:async id=>id==='111@lid'?friend+'@s.whatsapp.net':null}}};
  return {policy,sock,rejected,get mode(){return mode}};
 };
@@ -19,10 +19,10 @@ test('entiende activación y desactivación explícitas en español',()=>{
  assert.equal(classifyCallPolicy('me gusta jugar'),null);
 });
 test('modo juego rechaza solo llamadas privadas identificadas, una vez y mientras está activo',async()=>{
- const f=fixture();const call=offer('call1');
- await f.policy.onCalls(f.sock,[call]);assert.equal(f.rejected.length,0);
+ const f=fixture();const call=offer('call1'),before=offer('mode-off');
+ await f.policy.onCalls(f.sock,[before]);assert.equal(f.rejected.length,0);
  assert.match(await f.policy.command('reject'),/activado/);
- await f.policy.onCalls(f.sock,[call,call,offer('offline',undefined,{offline:true}),offer('group',undefined,{isGroup:true}),offer('stale',undefined,{date:new Date(now-100000)})]);
+ await f.policy.onCalls(f.sock,[before,call,call,offer('offline',undefined,{offline:true}),offer('group',undefined,{isGroup:true}),offer('stale',undefined,{date:new Date(now-100000)})]);
  assert.deepEqual(f.rejected,[{id:'call1',jid:good+'@s.whatsapp.net'}]);
  await f.policy.command('allow');await f.policy.onCalls(f.sock,[offer('call2')]);assert.equal(f.rejected.length,1);
 });
@@ -35,7 +35,7 @@ test('excepción de número y LID, desconocidos y discrepancias nunca se rechaza
  assert.equal(isExemptContact(good+'@s.whatsapp.net',{exceptions:new Set([friend])}),false);
 });
 test('si no hay configuración privada válida no se activa ni se rechaza',async()=>{
- let set=0;const p=createCallPolicy({getMode:async()=>true,setMode:async()=>set++,load:()=>null,logger:{}});
+ let set=0;const p=createCallPolicy({getMode:async()=>true,setMode:async()=>set++,load:()=>null,wait:async()=>{},logger:{}});
  assert.match(await p.command('reject'),/No activé/);assert.equal(set,0);
  let reject=0;await p.onCalls({rejectCall:async()=>reject++},[offer('safe')]);assert.equal(reject,0);
 });
@@ -44,4 +44,35 @@ test('variantes naturales de silenciar llamadas se interceptan y no confunden ch
  for(const text of ['@nexus silenciar llamadas','@nexus quiero que silencies las llamadas que entren','@Nexus, quiero silenciar todas las llamadas','@NEXUS quiero que rechaces cualquier llamada','＠Nexus silenciar llamadas','#llamadas silenciar'])assert.equal(classifyCallPolicy(text),'reject',text);
  for(const text of ['@nexus quiero que permitas las llamadas que entren','@nexus deja de silenciar las llamadas','#llamadas desilenciar'])assert.equal(classifyCallPolicy(text),'allow',text);
  for(const text of ['@nexus no silencies las llamadas','@nexus ¿cómo puedo silenciar llamadas?','@nexus silencia el chat','@nexus silencia llamadas de María','cita: silenciar llamadas'])assert.equal(classifyCallPolicy(text),null,text);
+});
+
+test('espera dos segundos, avisa solo tras rechazo confirmado, sin duplicar',async()=>{
+ let t=now,release,entered;const waiting=new Promise(r=>entered=r),notices=[];
+ const f=fixture({clock:()=>t,wait:ms=>{assert.equal(ms,RING_MS);entered();return new Promise(r=>release=()=>{t+=ms;r()})}});
+ await f.policy.command('reject');const call=offer('wait');
+ const job=f.policy.onCalls(f.sock,[call],{onRejected:async event=>notices.push(event)});
+ await waiting;assert.equal(f.rejected.length,0);assert.equal(notices.length,0);
+ await f.policy.onCalls(f.sock,[call],{onRejected:async event=>notices.push(event)});
+ release();await job;assert.equal(f.rejected.length,1);assert.equal(notices.length,1);
+ assert.equal(notices[0].calledAt,now);assert.equal(notices[0].rejectedAt,now+2000);
+ const text=callRejectionNotice({...notices[0],name:'Persona de prueba'});
+ assert.match(text,/LLAMADA RECHAZADA/);assert.match(text,/Persona de prueba/);assert.match(text,/Hora de llamada/);assert.match(text,/Hora de rechazo/);assert.match(text,/Ecuador/);
+});
+test('cancela espera por terminar, aceptar, desactivar o superar ventana máxima',async()=>{
+ for(const why of ['terminate','accept','allow','late']){
+  let t=now,release,entered;const waiting=new Promise(r=>entered=r);
+  const f=fixture({clock:()=>t,wait:ms=>{entered();return new Promise(r=>release=()=>{t+=why==='late'?4000:ms;r()})}});
+  await f.policy.command('reject');const call=offer('cancel-'+why);let notices=0;
+  const job=f.policy.onCalls(f.sock,[call],{onRejected:async()=>notices++});
+  await waiting;
+  if(why==='allow')await f.policy.command('allow');else if(why!=='late')await f.policy.onCalls(f.sock,[{...call,status:why}]);
+  release();await job;assert.equal(f.rejected.length,0,why);assert.equal(notices,0);
+ }
+});
+test('rechazo no confirmado no genera aviso ni reintento',async()=>{
+ const f=fixture();await f.policy.command('reject');let attempts=0,notices=0;
+ f.sock.rejectCall=async()=>{attempts++;throw Error('no confirmado')};
+ const call=offer('failure'),opts={onRejected:async()=>notices++};
+ await f.policy.onCalls(f.sock,[call],opts);await f.policy.onCalls(f.sock,[call],opts);
+ assert.equal(attempts,1);assert.equal(notices,0);
 });

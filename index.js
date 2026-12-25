@@ -16,7 +16,7 @@ const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
 const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats,recentChatCandidates,createSyncedContext}=require('./services/owner-conversations');
-const {classifyCallPolicy,createCallPolicy}=require('./services/call-policy');
+const {classifyCallPolicy,createCallPolicy,callRejectionNotice}=require('./services/call-policy');
 const {createSpamProtection}=require('./services/spam-protection');
 const {isNexusMention}=require('./services/invocation');
 const {toleranceNotice}=require('./services/tolerance');
@@ -759,7 +759,16 @@ async function connectToWhatsApp() {
     currentSock.ev.on('creds.update', saveCreds);
     currentSock.ev.on('call', calls=>{
       if(currentSock!==activeSession.sock||!session.connected)return;
-      void callPolicy.onCalls(currentSock,calls,{isActive:()=>currentSock===activeSession.sock&&session.connected}).catch(()=>logger.warn('[Llamadas] No se verificó el modo o el origen; no se rechazó.')); 
+      void callPolicy.onCalls(currentSock,calls,{isActive:()=>currentSock===activeSession.sock&&session.connected,onRejected:async event=>{
+        if(currentSock!==activeSession.sock||!session.connected)return;
+        const dest=await adminGroup.destination(currentSock);if(!dest)return;
+        let name=session.contactNames.lookup(event.from,event.phone);
+        if(!name)for(const id of [event.from,event.phone]){try{name=await getOwnerLabel(id);}catch{}if(name)break;}
+        if(currentSock!==activeSession.sock||!session.connected)return;
+        const text=callRejectionNotice({...event,name});if(!text)return;
+        const sent=await adminGroup.send(currentSock,{text},dest);
+        rememberAssistantReply(dest,sent.key.id,'text');
+      }}).catch(()=>logger.warn('[Llamadas] No se verificó el modo o el origen; no se rechazó.')); 
     });
 
     let pairingCode = '';

@@ -653,3 +653,14 @@ test('un append nuevo de la cuenta vinculada cuenta actividad y controla llamada
  assert.equal(bot.statsEvents.length,1);
  assert.deepEqual(controls,['reject']);
 });
+test('el aviso de llamada confirmada llega exclusivamente al registro del propietario',async()=>{
+ const group='777@g.us',event={from:'123456789@s.whatsapp.net',phone:'123456789@s.whatsapp.net',calledAt:Date.now()-2000,rejectedAt:Date.now(),isVideo:false};
+ const fixture={command:async()=>'',onCalls:async(_sock,_calls,{onRejected})=>onRejected(event)};
+ const bot=await startBot(noop,{adminGroupJid:group,callPolicyFixture:fixture});
+ bot.socket.ev.emit('call',[{status:'offer'}]);await idle();await idle();
+ assert.equal(bot.sent.length,1);assert.equal(bot.sent[0].jid,group);
+ assert.match(bot.sent[0].content.text,/LLAMADA RECHAZADA/);assert.match(bot.sent[0].content.text,/Hora de llamada/);
+ const noGroup=await startBot(noop,{callPolicyFixture:fixture});
+ noGroup.socket.ev.emit('call',[{status:'offer'}]);await idle();await idle();
+ assert.equal(noGroup.sent.length,0);
+});
