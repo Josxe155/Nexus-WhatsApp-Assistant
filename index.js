@@ -156,6 +156,7 @@ function newCommandSession() {
     waiting: null,
     handledIds: new Set(),
     assistantBatches: new Map(),
+    adminQueue: Promise.resolve(),
     startedAt: Math.floor(Date.now() / 1000),
   };
 }
@@ -313,6 +314,9 @@ async function handleAdminGroup(message,session,body,live){
   const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
   if(!registration&&!known&&!contact&&!action&&!isReminderRequest(body))return false;
   if(!firstTime(message,session.handledIds))return true;
+  // Reservar en el orden de llegada antes de consultar metadatos de red.
+  const operation=session.adminQueue.catch(()=>{}).then(async()=>{
+  if(session!==activeSession||!session.connected)return true;
   if(registration){
     if(!await adminGroup.register(sock,message))return true;
     try{await reminderService.transferOwnerReminders([sock.user?.id,sock.user?.lid],jid);}catch{logger.warn('[NWA] Migración de recordatorios sin confirmar.');}
@@ -354,6 +358,9 @@ async function handleAdminGroup(message,session,body,live){
   }
   await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios y contactos con confirmación citada. No hay conversación IA en grupos.');
   return true;
+  });
+  session.adminQueue=operation;
+  return operation;
 }
 async function handleMessage(message, session, live = false) {
   if (!message?.message) return;

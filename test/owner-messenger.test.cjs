@@ -49,3 +49,13 @@ test('dos solicitudes concurrentes del mismo recado no se reenvían dos veces',a
  await Promise.all([f.req('#recado prueba'),f.req('#recado prueba')]);
  assert.equal(f.sent.length,1);
 });
+
+test('recados recuperados del historial no se reenvían, y el destino administrativo debe estar verificado',async()=>{
+ const f=fixture();
+ await f.req('#recado histórico','200@s.whatsapp.net',{allowRelay:false});
+ assert.equal(f.sent.length,0);
+ await f.req('#recado sin grupo','200@s.whatsapp.net',{resolveOwnerDestination:async()=>null});
+ assert.equal(f.sent.length,0);
+ await f.req('#recado autorizado','200@s.whatsapp.net',{resolveOwnerDestination:async()=>'123@g.us'});
+ assert.equal(f.sent.length,1);assert.equal(f.sent[0].jid,'123@g.us');
+});

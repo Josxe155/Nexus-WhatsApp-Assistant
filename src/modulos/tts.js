@@ -15,7 +15,6 @@
 // =====================================================
 
 import axios from 'axios';
-import googleTTS from 'google-tts-api';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ffmpegPath = require('../../utils/ffmpegBin').resolveFfmpegPath();
@@ -139,12 +138,15 @@ function dividirTextoTTS(texto = '', max = 185) {
   return partes.filter(Boolean);
 }
 
+// Construcción de la misma URL fija de Google TTS con APIs nativas de Node.js.
+export function construirUrlTTS(texto,idioma=CONFIG.tts.idioma||'es',lento=Boolean(CONFIG.tts.lento)){
+  if(typeof texto!=='string'||!texto.trim()||texto.length>200)throw new RangeError('Fragmento TTS inválido');
+  const url=new URL('https://translate.google.com/translate_tts');
+  url.search=new URLSearchParams({ie:'UTF-8',q:texto,tl:String(idioma),total:'1',idx:'0',textlen:String(texto.length),client:'tw-ob',prev:'input',ttsspeed:lento?'0.24':'1'});
+  return url.toString();
+}
 async function descargarFragmentoMp3(texto) {
-  const url = googleTTS.getAudioUrl(texto, {
-    lang: CONFIG.tts.idioma || 'es',
-    slow: Boolean(CONFIG.tts.lento),
-    host: 'https://translate.google.com'
-  });
+  const url = construirUrlTTS(texto);
 
   const { data } = await axios.get(url, {
     responseType: 'arraybuffer',

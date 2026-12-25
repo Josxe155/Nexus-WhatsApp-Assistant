@@ -2,6 +2,7 @@
 
 // Modo global exclusivo, limitado a conversaciones privadas.
 const { getChatbotMode, isChatMuted } = require('./firebase');
+const { cleanOutput }=require('./own-message-audit');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const privateChat = jid => /@(s\.whatsapp\.net|lid)$/.test(String(jid || ''));
@@ -13,7 +14,7 @@ async function sendVoiceReply(sock, message, text, { onSent=()=>{}, loadTTS = ()
   const jid = message?.key?.remoteJid;
   if (!privateChat(jid) || !text || !await voiceEnabled(jid)) return false;
   const tts = await loadTTS();
-  const clean = tts.limpiarParaAudio(text);
+  const clean = tts.limpiarParaAudio(cleanOutput(text));
   if (!clean) return false;
   // Dividir en notas breves para respetar el límite de duración del motor.
   let remaining = clean;

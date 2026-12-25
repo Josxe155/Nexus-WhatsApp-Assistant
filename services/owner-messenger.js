@@ -55,7 +55,7 @@ function classify(text,profile,waiting) {
   if(waiting&&/^(?:si|claro|vale|ok|de acuerdo)[.! ]*$/.test(t))return {kind:'ask'};
   return null;
 }
-async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},resolveOwnerDestination=null,now=Date.now()}) {
+async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},resolveOwnerDestination=null,allowRelay=true,now=Date.now()}) {
   const profile=loadProfile();
   if(!profile||!privateJid(chatId))return null;
   const self=selfJid(sock);
@@ -74,6 +74,7 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
   if(decision.kind==='cancel'){pending.delete(key);return 'De acuerdo, no enviaré ningún recado.';}
   if(decision.kind==='ask'||!decision.text){bounded(pending,key,now+TTL);return 'Escribe “dile que…” seguido del recado que deseas enviar a '+profile.display+'.';}
   if(!self||message?.key?.fromMe||chatId.replace(/:\d+@/,'@')===self)return 'Este comando está destinado a quienes quieran dejar un recado al propietario.';
+  if(!allowRelay)return 'No puedo entregar de nuevo un recado recuperado del historial. Si deseas enviarlo, escríbelo otra vez.';
   // No se envía al propietario contenido implícito ni el historial: únicamente el texto pedido.
   const value=decision.text.trim();
   if(value.length>2500)return 'El recado es demasiado largo. Envíalo en hasta 2500 caracteres.';

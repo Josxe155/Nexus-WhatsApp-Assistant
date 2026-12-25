@@ -3,11 +3,12 @@ const { privateChat } = require('../services/voice');
 const { getChatbotMode, setChatbotMode } = require('../services/firebase');
 const { updateAssistantProfileStatus } = require('../utils/profileStatus');
 
-async function handler(message, sock, reply, isGroup, body, owner = false) {
+async function handler(message, sock, reply, isGroup, body, owner = false,_batch,_typing,{liveAction=true}={}) {
   const jid = message?.key?.remoteJid;
   if (isGroup || !privateChat(jid)) return;
   const arg = body.trim().split(/\s+/).slice(1).join(' ').toLowerCase();
   if (arg === 'on' || arg === 'off') {
+    if(!liveAction)return;
     if (!owner) return reply('⛔ Solo el propietario puede cambiar el modo global.');
     if (arg === 'on') {
       await setChatbotMode('voice');

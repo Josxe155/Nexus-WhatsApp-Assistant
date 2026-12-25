@@ -178,3 +178,27 @@ test('privacidad del interlocutor pausa memoria sin eliminarla ni anular mute de
  await api.setChatMuted(jid,true);await api.setChatPrivacy(jid,false);assert.equal(await api.isChatMuted(jid),true);
  await api.setChatMuted(jid,false);assert.ok(await api.memoryToken(jid));
 });
+
+test('respaldo temporal de memoria no reaparece tras mute/on y no guarda secretos de la respuesta',async()=>{
+ let token='old',readFails=true,history=[],calls=[];
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>token,isChatMuted:async()=>false,getHistory:async()=>{if(readFails)throw Error('offline');return history;},saveHistory:async(_c,_s,h)=>{history=h;return true}}});
+ const opts={loadIntelligence:async()=>({responderTextoConIA:async p=>{calls.push(p);return '<think>interno</think> respuesta '+('gsk_'+'x'.repeat(24));}}),loadFiles:async()=>({prepararContenidoUsuario:async(_s,m)=>({tipo:'texto',texto:m.message.conversation})})};
+ const jid='100@s.whatsapp.net',msg=t=>({key:{remoteJid:jid},message:{conversation:t}});
+ assert.equal(await engine.respond(jid,jid,msg('pregunta antigua'),null,'',[],opts),'respuesta [dato protegido]');
+ token='new';readFails=false;
+ await engine.respond(jid,jid,msg('pregunta nueva'),null,'',[],opts);
+ assert.doesNotMatch(calls[1],/pregunta antigua/);
+ assert.equal(history.length,2);assert.match(history[1].content,/dato protegido/);
+ assert.doesNotMatch(history[1].content,/interno|gsk_/);
+});
+
+test('URL de Google TTS usa host fijo, conserva texto e idioma y rechaza fragmentos demasiado largos',async()=>{
+ const {construirUrlTTS}=await import('../src/modulos/tts.js');
+ const u=new URL(construirUrlTTS('¡Hola, ¿cómo estás?','es',true));
+ assert.equal(u.origin,'https://translate.google.com');
+ assert.equal(u.pathname,'/translate_tts');
+ assert.equal(u.searchParams.get('q'),'¡Hola, ¿cómo estás?');
+ assert.equal(u.searchParams.get('tl'),'es');
+ assert.equal(u.searchParams.get('ttsspeed'),'0.24');
+ assert.throws(()=>construirUrlTTS('a'.repeat(201)),RangeError);
+});

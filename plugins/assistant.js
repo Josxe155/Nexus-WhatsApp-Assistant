@@ -60,6 +60,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   const arg = rest.join(' ').trim();
   const lowerArg = arg.toLowerCase();
 
+  if (!liveAction&&['#on','#off','#mute','#unmute','#privacidad'].includes(cmd))return;
   if (cmd === '#on' || cmd === '#off') {
     if (!owner || !privateChat(message)) return reply('⛔ Este comando solo puede ejecutarlo el propietario desde su chat privado.');
     const enabled = cmd === '#on';
@@ -156,8 +157,9 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
       return;
     }
     const generate = !media ? imageRequest(prompt) : null;
+    if (generate&&!liveAction)return;
     if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply,{manualInvocation,onSent:registerSent});
-    const ownerAnswer = cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId),onSent:registerSent,resolveOwnerDestination}) : null;
+    const ownerAnswer = cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId),onSent:registerSent,resolveOwnerDestination,allowRelay:liveAction}) : null;
     const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation});
     if (answer) {
       if(manualInvocation){if(!await isChatMuted(chatId))return reply(answer);return;}
@@ -177,7 +179,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
       } else if (mode === 'text') { const sent=await reply(answer); if(liveAction&&sent?.key?.id)await maybeReact({chatId,message,sock,text:prompt,enabled}); }
     }
   } catch (error) {
-    console.error('[AI]', error.message);
+    console.error('[NWA] Proveedor o servicio no disponible'+(Number.isInteger(error?.response?.status)?' (HTTP '+error.response.status+')':'')+'.');
     if ((manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId)) await reply('No pude obtener una respuesta de los proveedores configurados. Revisa la configuración de NWA.');
   }
 }

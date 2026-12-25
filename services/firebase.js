@@ -179,11 +179,6 @@ async function saveHistory(chatId, senderId, messages, token) {
     return true;
   });
 }
-async function clearHistory(chatId, senderId) {
-  requireReady();
-  const id = safeKey(`${chatId}:${senderId}`);
-  await firestore.collection('nexus_conversations').doc(id).delete();
-}
 async function getChatbotSettings(chatId) {
   requireReady();
   const snap = await rtdb.ref(`nexus/chatbot/settings/${safeKey(chatId)}`).get();
@@ -210,6 +205,6 @@ async function getOwnerActivity() {
 module.exports = {
   recordOwnerActivity, getOwnerActivity, memoryAllowed, memoryToken,
   initializeFirebase, isChatMuted, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
-  isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory, clearHistory,
+  isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
 };
