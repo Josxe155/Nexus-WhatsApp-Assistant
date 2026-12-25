@@ -151,3 +151,14 @@ test('encuesta plural y solicitud de contacto en lenguaje natural reconocido',()
  assert.equal(request.type,'contact-request');assert.equal(request.name,'Persona Ejemplo');
  assert.equal(parseAction('pídele verificación a la persona propietaria').type,'contact-request-followup');
 });
+
+test('tarjeta autorizada convierte un celular local ecuatoriano a +593 y no inventa país ambiguo',async()=>{
+ const f=fixture(),group='124@g.us',requester='457@lid';
+ await requestContactFromPeer({...f,action:parseAction('pásame el contacto de Persona Ejemplo'),chatId:requester,message:{key:{fromMe:false}},resolveOwnerDestination:async()=>group});
+ const approval=quote('output-1');
+ await handleContactApproval({...f,message:approval,text:'OK 0123456789',chatId:group,owner:true,adminAuthorized:true});
+ assert.equal(f.sent.length,1);
+ await handleContactApproval({...f,message:approval,text:'OK 0900000000',chatId:group,owner:true,adminAuthorized:true});
+ assert.equal(f.sent.length,2);
+ assert.match(f.sent[1].content.contacts.contacts[0].vcard,/waid=593900000000:\+593900000000/);
+});

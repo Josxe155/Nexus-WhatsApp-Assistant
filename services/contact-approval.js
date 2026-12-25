@@ -5,7 +5,15 @@ const {unwrapMessage}=require('../utils/common');
 const {safeCard}=require('./chat-actions');
 const bare=j=>String(j||'').replace(/:\d+@/,'@');
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
-const phone=s=>{const p=String(s||'').replace(/[+\s()-]/g,'');return /^\d{8,15}$/.test(p)?p:null;};
+// Ecuador es la región predeterminada del propietario; no inferir otro país.
+const phone=s=>{
+ const value=String(s||'').trim().replace(/[\s()-]/g,'');
+ if(/^\+[1-9]\d{7,14}$/.test(value))return value.slice(1);
+ if(/^00[1-9]\d{7,14}$/.test(value))return value.slice(2);
+ if(/^09\d{8}$/.test(value)||/^0[2-7]\d{7}$/.test(value))return '593'+value.slice(1);
+ if(/^593\d{8,9}$/.test(value))return value;
+ return null;
+};
 const pending=new Map();
 const peerPending=new Map(),peerRecent=new Map();let peerGlobal=[];
 function isSelf(sock,jid){
@@ -55,7 +63,7 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
    const supplied=String(text||'').match(/^ok\s+(\+?[\d ()-]+)[.! ]*$/i);
    const number=peer.number||phone(supplied?.[1]);
    const card=safeCard(peer.name,number);
-   if(!card){await reply('No consta un número autorizado. Cita la solicitud original y responde OK +número, solo si tienes consentimiento para compartir ese contacto.');return true;}
+   if(!card){await reply('No consta un número autorizado. Cita la solicitud original y responde OK +código de país y número (o un número local de Ecuador), solo si tienes consentimiento para compartir ese contacto.');return true;}
    peerPending.delete(quoteId(message));
    if(!await canSend(peer.requester)){await reply('El destinatario ya no está habilitado. No compartí el contacto.');return true;}
    try{
@@ -122,7 +130,7 @@ async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDe
  peerRecent.set(chatId,now);if(peerRecent.size>256)peerRecent.delete(peerRecent.keys().next().value);peerGlobal.push(now);
  const number=numberFor(name,aliases().contactos).number;
  try{
-   const sent=await sock.sendMessage(dest,{text:'🔐 *Solicitud de contacto*\nSolicitante: '+chatId+'\nContacto solicitado: '+name+'\nMotivo: '+(reason||'No indicado')+'\n'+(number?'Tarjeta propuesta: +'+number+'\nResponde OK citando este mensaje para autorizar.':'No tengo un número previamente autorizado. Cita este mensaje y responde OK +número para proporcionar y autorizar ese contacto.')+'\nResponde NO para rechazar. Autoriza solo si tienes permiso de compartir ese número. Caduca en cinco minutos.'});
+   const sent=await sock.sendMessage(dest,{text:'🔐 *Solicitud de contacto*\nSolicitante: '+chatId+'\nContacto solicitado: '+name+'\nMotivo: '+(reason||'No indicado')+'\n'+(number?'Tarjeta propuesta: +'+number+'\nResponde OK citando este mensaje para autorizar.':'No tengo un número previamente autorizado. Cita este mensaje y responde OK +código de país y número, o un número local de Ecuador, para proporcionar y autorizar ese contacto.')+'\nResponde NO para rechazar. Autoriza solo si tienes permiso de compartir ese número. Caduca en cinco minutos.'});
    if(!sent?.key?.id)throw Error('No confirmado');
    peerPending.set(sent.key.id,{group:dest,requester:chatId,name,number,expiresAt:now+5*60_000});
    registerSent(dest,sent.key.id,'text');
