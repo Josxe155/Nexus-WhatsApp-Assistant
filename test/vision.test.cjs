@@ -42,9 +42,9 @@ test('Pollinations selecciona solo catálogo gratuito, entrega bytes válidos y 
  let requests=[];
  const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(300)]);
  const mock={get:async(url,options)=>{
-   requests.push(url);assert.equal(options.headers.Authorization,'Bearer fixture-pollinations');
-   assert.equal(url.includes('fixture-pollinations'),false);
-   if(url.includes('/models?'))return {data:[{id:'test-free-image'}]};
+   requests.push(url);assert.equal(url.includes('fixture-pollinations'),false);
+   if(url.includes('/models?')){assert.equal(options.headers?.Authorization,undefined);return {data:[{id:'test-free-image'}]};}
+   assert.equal(options.headers.Authorization,'Bearer fixture-pollinations');
    return {data:png,headers:{'content-type':'image/png'}};
  }};
  try{
@@ -79,4 +79,20 @@ test('petición de imagen natural o por comando envía una imagen real; nunca fu
  assert.equal(calls,1);
  enabled=true;await sendGeneratedImage(sock,msg,'gato',async t=>replies.push(t),{load:async()=>({generarImagenGratis:async()=>{throw Error('cuota')}})});
  assert.match(replies[0],/No pude generar/);assert.equal(sent.length,1);
+});
+
+test('catálogo oficial vacío utiliza Classic gratis una vez y respeta espera de 45 segundos',async()=>{
+ const {generarImagenGratis}=await import('../src/apis/pollinations-free.js');
+ const before=process.env.POLLINATIONS_API_KEY;process.env.POLLINATIONS_API_KEY='fixture-key';
+ let classicCalls=0;
+ const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(300)]);
+ const mock={get:async(url,options)=>{
+   if(url.includes('/models?'))return {data:[]};
+   assert.match(url,/^https:\/\/image\.pollinations\.ai\/prompt\//);
+   assert.deepEqual(options.headers,{});
+   classicCalls++;return {data:png,headers:{'content-type':'image/png'}};
+ }};
+ try{const answer=await generarImagenGratis('gato',mock);assert.equal(answer.classic,true);
+ await assert.rejects(generarImagenGratis('otro gato',mock),/45 segundos/);assert.equal(classicCalls,1);}
+ finally{if(before===undefined)delete process.env.POLLINATIONS_API_KEY;else process.env.POLLINATIONS_API_KEY=before;}
 });

@@ -22,7 +22,7 @@ async function sendGeneratedImage(sock,message,prompt,reply,{load=()=>loader ||=
     const {generarImagenGratis}=await load();
     const image=await generarImagenGratis(prompt);
     if(!await isChatbotEnabled()||await isChatMuted(jid))return;
-    await sock.sendMessage(jid,{image:image.buffer,mimetype:image.mime,caption:'🖼️ Imagen generada.'},{quoted:message});
+    await sock.sendMessage(jid,{image:image.buffer,mimetype:image.mime,caption:image.classic?'🖼️ Resultado de Pollinations gratuito.':'🖼️ Imagen generada.'},{quoted:message});
   }catch(_){
     if(await isChatbotEnabled()&&!await isChatMuted(jid))await reply('No pude generar una imagen válida con Pollinations gratuito. Puede que no haya cuota, modelo disponible o acceso. No se generó ninguna imagen.');
   }finally{pending.delete(jid);try{await sock.sendPresenceUpdate?.('paused',jid);}catch(_){}}
