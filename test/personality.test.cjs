@@ -15,10 +15,11 @@ test('personalidad compartida reconoce abreviaturas sin cambiar permisos ni inve
 
 test('réplica exacta solo para insulto breve dirigido a Nexus, nunca cita o pregunta',()=>{
  const {directRetort}=require('../services/nwa-chatbot');
- assert.equal(directRetort('Come mrd',{directed:true}),'Coma mrd usted');
- assert.equal(directRetort('@nexus, COME MRD!',{directed:true}),'Coma mrd usted');
+ assert.equal(directRetort('Come mrd',{directed:true,limitReached:true}),'Coma mrd usted');
+ assert.equal(directRetort('@nexus, COME MRD!',{directed:true,limitReached:true}),'Coma mrd usted');
  assert.equal(directRetort('Come mrd',{directed:false}),null);
- assert.equal(directRetort('Come mrd',{directed:true,single:false}),null);
- assert.equal(directRetort('¿Qué significa come mrd?',{directed:true}),null);
- assert.equal(directRetort('«Come mrd»',{directed:true}),null);
+ assert.equal(directRetort('Come mrd',{directed:true,limitReached:false}),null);
+ assert.equal(directRetort('Come mrd',{directed:true,single:false,limitReached:true}),null);
+ assert.equal(directRetort('¿Qué significa come mrd?',{directed:true,limitReached:true}),null);
+ assert.equal(directRetort('«Come mrd»',{directed:true,limitReached:true}),null);
 });

@@ -19,6 +19,7 @@ const {classifyOwnerStats,ownerConversationEvent,formatOwnerStats}=require('./se
 const {classifyCallPolicy,createCallPolicy}=require('./services/call-policy');
 const {createSpamProtection}=require('./services/spam-protection');
 const {isNexusMention}=require('./services/invocation');
+const {toleranceNotice}=require('./services/tolerance');
 const { parseContactIntent,isContactConfirmation,handleContactApproval }=require('./services/contact-approval');
 const { parseAction,executeAction }=require('./services/chat-actions');
 const { parseWebSearch }=require('./services/web-search');
@@ -527,6 +528,16 @@ async function handleMessage(message, session, live = false) {
     logger.info(`[NWA] Lote privado: ${batch.length} mensaje(s), una respuesta.`);
   }
 
+  const onTolerance=async event=>{
+    if(!liveAction||session!==activeSession||!session.connected||!event?.milestones?.length)return;
+    const dest=await adminGroup.destination(session.sock);
+    if(!dest)return;
+    const label=session.contactNames.lookup(event.chatId,message.key.remoteJidAlt,message.key.senderPn)||event.name;
+    const text=toleranceNotice({...event,name:label});
+    if(!text)return;
+    const sent=await adminGroup.send(session.sock,{text},dest);
+    rememberAssistantReply(dest,sent.key.id,'text');
+  };
   const showAssistantTyping = async () => {
     const showTyping = !body.startsWith('#') || /^#(chat|ai)\s+/i.test(body);
     if (!showTyping) return true;
@@ -579,7 +590,7 @@ async function handleMessage(message, session, live = false) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids)}));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids)}));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {

@@ -151,7 +151,7 @@ test('un lote genera una sola respuesta y la siguiente consulta recupera el cont
  assert.equal(history.length,4);
  active=false;
  await engine.respond(jid,jid,msg('@Nexus puntual'),null,'puntual',[],{...opts,manualInvocation:true});
- assert.equal(calls[2],'puntual');assert.equal(history.length,4);
+ assert.ok(calls[2].endsWith('puntual'));assert.equal(history.length,4);
 });
 
 test('diagnóstico distingue autenticación, modelo, cuota y conexión sin copiar detalles',async()=>{
@@ -171,7 +171,7 @@ test('máximo dos trabajos de IA concurrentes sin compartir conversación',async
  await new Promise(r=>setImmediate(r));assert.equal(running,2);
  resolvers.shift()();await new Promise(r=>setImmediate(r));assert.equal(running,2);
  while(resolvers.length)resolvers.shift()();
- assert.deepEqual(await Promise.all(calls),['p0','p1','p2']);assert.equal(max,2);
+ assert.deepEqual((await Promise.all(calls)).map(x=>x.split('\n').at(-1)),['p0','p1','p2']);assert.equal(max,2);
 });
 
 test('privacidad del interlocutor pausa memoria sin eliminarla ni anular mute del dueño', async()=>{
@@ -321,4 +321,25 @@ test('@Nexus con mute no lee ni guarda historial y la pausa de privacidad lo blo
  const options={manualInvocation:true,mentionInvocation:true,loadIntelligence:async()=>({responderTextoConIA:async()=>{inferences++;return 'hola'}}),loadFiles:async()=>({prepararContenidoUsuario:async()=>({tipo:'texto',texto:'@Nexus hola'})})};
  assert.equal(await engine.respond(jid,jid,msg,null,'hola',null,options),'hola');
  pause=true;assert.equal(await engine.respond(jid,jid,msg,null,'hola',null,options),null);assert.equal(inferences,1);
+});
+
+test('continuidad quita saludo repetido y reformula una respuesta duplicada',async()=>{
+ let current=[{role:'user',content:'primera pregunta'},{role:'assistant',content:'Detalle inicial'}],calls=0;
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>'t',isChatMuted:async()=>false,getHistory:async()=>current,saveHistory:async(_c,_s,h)=>{current=h;return true}}});
+ const jid='456@s.whatsapp.net',msg={key:{remoteJid:jid,id:'q1'},message:{conversation:'explícame más'}};
+ const opts={loadIntelligence:async()=>({responderTextoConIA:async()=>++calls===1?'¡Hola! Detalle inicial':'Hola, Una explicación adicional.'}),loadFiles:async()=>({prepararContenidoUsuario:async()=>({tipo:'texto',texto:'explícame más'})})};
+ assert.equal(await engine.respond(jid,jid,msg,null,'explícame más',[],opts),'Una explicación adicional.');
+ assert.equal(calls,2);assert.equal(current.at(-1).content,'Una explicación adicional.');
+});
+test('tolerancia real del motor informa umbrales y habilita réplica exacta solo al 100%',async()=>{
+ let history=[{role:'assistant',content:'¿En qué te ayudo?'}],notices=[],calls=0;
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>'t',isChatMuted:async()=>false,getHistory:async()=>history,saveHistory:async(_c,_s,h)=>{history=h;return true}}});
+ const jid='8888@s.whatsapp.net',opts={onTolerance:async e=>notices.push(e),loadIntelligence:async()=>({responderTextoConIA:async()=> 'Respuesta respetuosa '+(++calls)}),loadFiles:async()=>({prepararContenidoUsuario:async()=>({tipo:'texto',texto:'Come mrd'})})};
+ for(let i=1;i<=20;i++){
+  const msg={key:{id:'t'+i,remoteJid:jid,fromMe:false},message:{conversation:'Come mrd'}};
+  const response=await engine.respond(jid,jid,msg,null,'Come mrd',[],opts);
+  if(i<20)assert.match(response,/Respuesta respetuosa/);
+  else assert.equal(response,'Coma mrd usted');
+ }
+ assert.deepEqual(notices.flatMap(n=>n.milestones),[5,15,25,50,75,100]);assert.equal(calls,19);
 });

@@ -104,6 +104,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './services/owner-conversations': require('../services/owner-conversations'),
     './services/spam-protection': require('../services/spam-protection'),
     './services/invocation': require('../services/invocation'),
+    './services/tolerance': require('../services/tolerance'),
     './services/call-policy': callPolicyFixture?{...require('../services/call-policy'),createCallPolicy:()=>callPolicyFixture}:require('../services/call-policy'),
     './services/owner-labels': {parseLabel:()=>null},
     './services/contact-names': {createContactNames:()=>({observe:noop,lookup:()=>null})},
@@ -608,4 +609,16 @@ test('@Nexus es independiente de mute y off, sin procesar mensajes normales del 
  await bot.deliver('notify',m('owner','@Nexus! hola',true));assert.equal(received.length,2);
  const protectedBot=await startBot(noop,{muted:true,manualPaused:true,chatbotEnabled:false});
  await protectedBot.deliver('notify',m('private-pause','@nexus hola'));assert.equal(protectedBot.aiHandled.length,0);
+});
+
+test('avisos de tolerancia solo al grupo administrativo y sin mensajes originales',async()=>{
+ const group='777@g.us';
+ const bot=await startBot(noop,{adminGroupJid:group,chatbotEnabled:true,assistantHandler:async(m,s,r,g,body,owner,batch,typing,opts)=>{
+  await opts.onTolerance({chatId:firstChat,name:'Contacto de prueba',score:15,milestones:[15],reason:'insulto directo'});
+ }});
+ const m=message('tolerance-test');m.message={conversation:'insulto de prueba'};
+ await bot.deliver('notify',m);
+ assert.equal(bot.sent.length,1);assert.equal(bot.sent[0].jid,group);
+ assert.match(bot.sent[0].content.text,/CONTADOR DE TOLERANCIA/);assert.match(bot.sent[0].content.text,/15%/);
+ assert.doesNotMatch(bot.sent[0].content.text,/insulto de prueba/);
 });
