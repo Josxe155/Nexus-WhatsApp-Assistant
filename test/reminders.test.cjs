@@ -128,3 +128,12 @@ test('ambiguous send failure is not retried',async()=>{
   assert.equal(await f.create().tick(),false);
   assert.equal(f.sent.length,1);
 });
+
+test('migración del propietario mantiene recordatorios ajenos separados',async()=>{
+ const f=setup();await f.schedule(JID,'own');await f.schedule(OTHER,'other','recuérdame leer en 3 minutos');
+ assert.equal(await f.service.transferOwnerReminders([JID],GROUP),true);
+ assert.equal(Object.values(f.rows()).find(r=>r.body==='estudiar').chatId,GROUP);
+ assert.equal(Object.values(f.rows()).find(r=>r.body==='leer').chatId,OTHER);
+ assert.match((await f.service.handle({chatId:GROUP,text:'mis recordatorios',adminAuthorized:true})).text,/estudiar/);
+ assert.equal(await f.service.handle({chatId:GROUP,text:'mis recordatorios'}),null);
+});

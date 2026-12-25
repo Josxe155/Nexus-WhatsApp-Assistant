@@ -11,7 +11,7 @@ function snapshot(){
  const mem=process.memoryUsage();
  return {connected,uptimeSeconds:Math.round(process.uptime()),memoryMiB:Math.round(mem.rss/1048576),lastWrite,lastError,since,disconnectCode,disconnectedAt};
 }
-function startHeartbeat({getDb,logger=console,interval=300000,notify=null,noticeInterval=18000000}){
+function startHeartbeat({getDb,logger=console,interval=300000,notify=null,canNotify=async()=>true,noticeInterval=18000000}){
  if(timer)return;
  const tick=async()=>{
   if(busy){dirty=true;return;}
@@ -21,7 +21,7 @@ function startHeartbeat({getDb,logger=console,interval=300000,notify=null,notice
    const s=snapshot();
    await db.ref('nexus/health/heartbeat').set({updatedAt:Date.now(),connected:s.connected,uptimeSeconds:s.uptimeSeconds,memoryMiB:s.memoryMiB,disconnectCode:s.disconnectCode,disconnectedAt:s.disconnectedAt});
    lastWrite=Date.now();lastError=false;
-   if(s.connected&&notify){
+   if(s.connected&&notify&&await canNotify()){
     // Duradero: una única reserva por intervalo; no se reenvía un aviso incierto.
     const now=Date.now(), ref=db.ref('nexus/health/privateNotice');
     const result=await ref.transaction(old=>{

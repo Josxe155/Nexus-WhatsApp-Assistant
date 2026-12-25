@@ -10,15 +10,15 @@ function cleanOutput(value){
   .replace(/^\*Nexus\*(?:\s+\*Nexus\*)+/i,'*Nexus*').trim();
 }
 function preview(value){return cleanOutput(value).slice(0,300)||'(contenido protegido o vacío)';}
-async function notifyOwner(sock,{action,reason,id,text}){
- const jid=bare(sock?.user?.id);
- if(!privateJid(jid))return false;
+async function notifyOwner(sock,{action,reason,id,text},resolveOwnerDestination=null){
+ const jid=resolveOwnerDestination?await resolveOwnerDestination(sock):bare(sock?.user?.id);
+ if(!jid||(!resolveOwnerDestination&&!privateJid(jid)))return false;
  try{
    const sent=await sock.sendMessage(jid,{text:'🛡️ *Registro de Nexus*\nAcción solicitada: '+action+'\nMotivo: '+reason+'\nMensaje: '+String(id||'').slice(0,100)+'\nVista previa: '+preview(text)});
    return !!sent?.key?.id;
  }catch{return false;}
 }
-function createOwnAudit(){
+function createOwnAudit({notify=notifyOwner}={}){
  const seen=new Map();const recentByChat=new Map();
  return async function auditOwnReply({sock,chatId,sent,sourceId,expected,canRecall,logger=console,allowSameText=false,now=Date.now()}){
   const id=sent?.key?.id;
@@ -50,7 +50,7 @@ function createOwnAudit(){
    if(!canRecall(chatId,id,action==='Edición'?'edit':'recall'))return;
    const result=await sock.sendMessage(chatId,content);
    if(!result?.key?.id){logger.warn?.('[NWA] Corrección propia sin confirmación.');return;}
-   await notifyOwner(sock,{action,reason,id,text:actual});
+   await notify(sock,{action,reason,id,text:actual});
    logger.info?.('[NWA] Corrección propia solicitada y registrada.');
   }catch{logger.warn?.('[NWA] No se pudo confirmar la corrección propia; no se reintenta.');}
  };

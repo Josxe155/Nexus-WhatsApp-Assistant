@@ -72,3 +72,13 @@ test('autoauditoría retira únicamente la copia propia y envía registro privad
  assert.equal(f.sent[1].jid,owner);assert.match(f.sent[1].content.text,/duplicada/);
  assert.equal(cleanOutput('test '+('gsk_'+'x'.repeat(24))),'test [dato protegido]');
 });
+
+test('encuestas administrativas requieren dueño, grupo autorizado y envío verificado',async()=>{
+ const f=fixture(),action=parseAction('crea una encuesta de ¿Qué prefieres? | A | B'),chatId='123@g.us';
+ await executeAction({...f,action,chatId,owner:true,message:{key:{fromMe:true}}});
+ assert.equal(f.sent.length,0);
+ await executeAction({...f,action,chatId,owner:true,adminAuthorized:true,message:{key:{fromMe:false}}});
+ assert.equal(f.sent.length,0);
+ await executeAction({...f,action,chatId,owner:true,adminAuthorized:true,message:{key:{fromMe:true}},allow:()=>true,enabled:async()=>true,sendAction:c=>f.sock.sendMessage(chatId,c)});
+ assert.equal(f.sent[0].jid,chatId);
+});

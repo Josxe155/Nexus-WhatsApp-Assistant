@@ -36,15 +36,15 @@ function parseContactIntent(value){
 function quoteId(message){
  return unwrapMessage(message?.message)?.extendedTextMessage?.contextInfo?.stanzaId||null;
 }
-function isContactConfirmation({message,text,sock,chatId,now=Date.now()}){
- if(!message?.key?.fromMe||!isSelf(sock,chatId))return false;
+function isContactConfirmation({message,text,sock,chatId,adminAuthorized=false,now=Date.now()}){
+ if(!message?.key?.fromMe||!(isSelf(sock,chatId)||adminAuthorized))return false;
  const p=pending.get(bare(chatId));
  if(!p||p.expiresAt<=now||p.id!==quoteId(message))return false;
  return /^(?:ok|okay|si|confirmo|no|no quiero|cancelar|cancela)[.! ]*$/.test(norm(text));
 }
-async function handleContactApproval({message,text,sock,chatId,owner,reply,registerSent=()=>{},canSend=async()=>true,now=Date.now()}){
+async function handleContactApproval({message,text,sock,chatId,owner,reply,registerSent=()=>{},canSend=async()=>true,adminAuthorized=false,now=Date.now()}){
  const current=bare(chatId);
- if(isContactConfirmation({message,text,sock,chatId,now})){
+ if(isContactConfirmation({message,text,sock,chatId,adminAuthorized,now})){
    const p=pending.get(current);
    pending.delete(current); // consumo atómico en el proceso, antes de cualquier await.
    if(/^(?:no|cancel)/.test(norm(text))){await reply('Solicitud de contacto cancelada. No envié nada.');return true;}
@@ -59,7 +59,7 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
  }
  const intent=parseContactIntent(text);
  if(!intent)return false;
- if(!owner||!message?.key?.fromMe||!isSelf(sock,chatId)){await reply('Esta acción solo se prepara desde tu chat personal con Nexus; requiere tu confirmación concreta.');return true;}
+ if(!owner||!message?.key?.fromMe||!(isSelf(sock,chatId)||adminAuthorized)){await reply('Esta acción solo se prepara desde tu chat personal con Nexus; requiere tu confirmación concreta.');return true;}
  const a=aliases();
  const contact=numberFor(intent.contact,a.contactos);
  const destination=numberFor(intent.to,a.destinatarios);

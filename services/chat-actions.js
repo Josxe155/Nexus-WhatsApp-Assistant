@@ -46,16 +46,17 @@ function safeCard(name,number){
  if(!/^\d{8,15}$/.test(n)||!name||name.length>80||/[\r\n:;\\]/.test(name))return null;
  return {displayName:name,contacts:[{vcard:'BEGIN:VCARD\nVERSION:3.0\nFN:'+name+'\nTEL;type=CELL;waid='+n+':+'+n+'\nEND:VCARD'}]};
 }
-async function executeAction({action,chatId,message,sock,owner=false,canRecall=()=>false,enabled=async()=>true,reply,allow=limit,registerSent=()=>{},notifyOwner=async()=>false}){
- if(!action||!privateChat(chatId))return false;
+async function executeAction({action,chatId,message,sock,owner=false,canRecall=()=>false,enabled=async()=>true,reply,allow=limit,registerSent=()=>{},notifyOwner=async()=>false,adminAuthorized=false,sendAction=null}){
+ if(!action||(!privateChat(chatId)&&!(adminAuthorized&&owner&&message?.key?.fromMe&&/^\d+(?:-\d+)?@g\.us$/.test(chatId))))return false;
  const quote=quoteInfo(message);
  const own=[sock?.user?.id,sock?.user?.lid].filter(Boolean).map(bare);
- const self=own.includes(bare(chatId));
+ const self=own.includes(bare(chatId))||adminAuthorized;
  if(action.type==='contact-request'){await reply('Para proteger los datos de otras personas, el propietario debe autorizar y compartir ese contacto en este chat.');return true;}
  if(action.type==='location'){
    // No se inspecciona la ubicación de terceros ni se consulta un proveedor externo.
-   if(!owner||!self){await reply('Por privacidad solo puedo mostrar una ubicación estática citada en el chat privado del propietario.');return true;}
+   if(!owner||!self||!await enabled()){await reply('Por privacidad solo puedo mostrar una ubicación estática citada en el chat privado del propietario.');return true;}
    const pin=quote?.quotedMessage?.locationMessage;
+   if(adminAuthorized&&quote?.participant&&!own.includes(bare(quote.participant))){await reply('Solo puedo consultar una ubicación citada que compartiste tú.');return true;}
    if(!pin){await reply('Cita una ubicación estática que hayas compartido en tu chat personal. No rastreo ubicaciones en tiempo real.');return true;}
    const lat=Number(pin.degreesLatitude),lon=Number(pin.degreesLongitude);
    if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){await reply('No pude validar esa ubicación.');return true;}
@@ -94,7 +95,7 @@ async function executeAction({action,chatId,message,sock,owner=false,canRecall=(
  if(!allow(chatId)){await reply('Espera un momento antes de solicitar otra acción.');return true;}
  if(!await enabled())return true;
  try{
-   const sent=await sock.sendMessage(chatId,content);
+   const sent=sendAction?await sendAction(content):await sock.sendMessage(chatId,content);
    if(!sent?.key?.id){await fail();return true;}
    if(action.type==='recall'||action.type==='edit'){
      const old=quote.quotedMessage?.conversation||quote.quotedMessage?.extendedTextMessage?.text||'(contenido multimedia)';

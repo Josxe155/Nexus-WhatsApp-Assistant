@@ -15,23 +15,23 @@ const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
 const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
 const { observeOwner } = require('./services/owner-messenger');
-const { parseContactIntent,isContactConfirmation }=require('./services/contact-approval');
-const { parseAction }=require('./services/chat-actions');
+const { parseContactIntent,isContactConfirmation,handleContactApproval }=require('./services/contact-approval');
+const { parseAction,executeAction }=require('./services/chat-actions');
 const { parseWebSearch }=require('./services/web-search');
 const { createReminderService, isReminderRequest }=require('./services/reminders');
-const { cleanOutput,notifyOwner,createOwnAudit }=require('./services/own-message-audit');
-const ownAudit=createOwnAudit();
-const { updateConnection,startHeartbeat }=require('./services/health');
+const { cleanOutput,notifyOwner:baseNotifyOwner,createOwnAudit }=require('./services/own-message-audit');
+const { createAdminGroup }=require('./services/admin-group');
+const { updateConnection,startHeartbeat,snapshot:healthSnapshot }=require('./services/health');
 const { imageRequest } = require('./services/image-generation');
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isChatbotEnabled,
+  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
 const { installSendLimiter, sendAssistantMessage } = require('./utils/sendLimiter');
-const { updateAssistantProfileStatus } = require('./utils/profileStatus');
+const { updateAssistantProfileStatus,readAssistantProfileStatus } = require('./utils/profileStatus');
 const { installGroupCache, cachedGroupMetadata, getCachedGroupMetadata } = require('./utils/groupCache');
 const { startTempCleaner } = require('./utils/tempCleaner');
 const { printBanner } = require('./utils/banner');
@@ -161,16 +161,34 @@ function newCommandSession() {
 }
 
 let activeSession = newCommandSession();
+const adminGroup=createAdminGroup({getDb:async()=>(await initializeFirebase()).rtdb,logger});
+const resolveOwnerDestination=sock=>adminGroup.destination(sock);
+const notifyOwner=(sock,event)=>baseNotifyOwner(sock,event,resolveOwnerDestination);
+const ownAudit=createOwnAudit({notify:notifyOwner});
+async function reminderDestination(sock,chatId){
+  if(chatId.endsWith('@g.us'))return await adminGroup.authorized(sock,chatId)?chatId:null;
+  if(adminGroup.isSelf(sock,chatId))return adminGroup.destination(sock);
+  return chatId;
+}
 const reminderService=createReminderService({
   getDb:async()=>(await initializeFirebase()).rtdb,
-  canDeliver:async chatId=>activeSession.connected && !!activeSession.sock && getSetting('private')!==false && await isChatbotEnabled() && !await isChatMuted(chatId),
+  canDeliver:async chatId=>{
+    const session=activeSession;
+    if(!session.connected||!session.sock)return false;
+    const dest=await reminderDestination(session.sock,chatId);
+    if(!dest)return false;
+    if(dest.endsWith('@g.us'))return true;
+    return getSetting('private')!==false&&await isChatbotEnabled()&&!await isChatMuted(chatId);
+  },
   send:async(chatId,content)=>{
     const session=activeSession;
-    if(!session.connected||!session.sock||getSetting('private')===false||!await isChatbotEnabled()||await isChatMuted(chatId))throw Error('Entrega no disponible.');
-    if(session!==activeSession||!session.connected)throw Error('Conexión no disponible.');
-    const sent=await session.sock.sendMessage(chatId,content);
+    if(!session.connected||!session.sock)throw Error('Entrega no disponible.');
+    const dest=await reminderDestination(session.sock,chatId);
+    if(!dest||session!==activeSession||!session.connected)throw Error('Conexión no disponible.');
+    if(!dest.endsWith('@g.us')&&(getSetting('private')===false||!await isChatbotEnabled()||await isChatMuted(chatId)))throw Error('Entrega pausada.');
+    const sent=dest.endsWith('@g.us')?await adminGroup.send(session.sock,content,dest):await session.sock.sendMessage(dest,content);
     if(!sent?.key?.id)throw Error('Entrega no confirmada.');
-    rememberAssistantReply(chatId,sent.key.id,'text');
+    rememberAssistantReply(dest,sent.key.id,'text');
     return sent;
   },
   logger,
@@ -284,6 +302,59 @@ function describeCommand(message, body, isGroup, sourceSock) {
   return `En ${where}: ${text}`;
 }
 
+// Ruta administrativa exclusiva: nunca invoca proveedores de IA ni almacena contexto de grupos.
+async function handleAdminGroup(message,session,body,live){
+  const jid=message.key.remoteJid,sock=session.sock;
+  if(!live||!message.key.fromMe||!sock||session!==activeSession)return false;
+  const command=body.trim().toLowerCase();
+  const registration=command==='#registro';
+  const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro'].includes(command);
+  const action=parseAction(body);
+  const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
+  if(!registration&&!known&&!contact&&!action&&!isReminderRequest(body))return false;
+  if(!firstTime(message,session.handledIds))return true;
+  if(registration){
+    if(!await adminGroup.register(sock,message))return true;
+    try{await reminderService.transferOwnerReminders([sock.user?.id,sock.user?.lid],jid);}catch{logger.warn('[NWA] Migración de recordatorios sin confirmar.');}
+    await adminGroup.send(sock,{text:'✅ *Nexus* Registro privado vinculado. Los avisos administrativos y los recordatorios personales llegarán aquí. Los demás grupos siguen sin IA.'},jid);
+    return true;
+  }
+  if(!await adminGroup.authorized(sock,jid))return true;
+  const reply=async text=>{
+    const sent=await adminGroup.send(sock,{text:cleanOutput('*Nexus* '+text)},jid,{quoted:message});
+    rememberAssistantReply(jid,sent.key.id,'text');return sent;
+  };
+  if(contact){
+    await handleContactApproval({message,text:body,sock,chatId:jid,owner:true,reply,adminAuthorized:true,registerSent:rememberAssistantReply,canSend:async target=>await adminGroup.authorized(sock,jid)&&!await isChatMuted(target)});
+    return true;
+  }
+  if(action){
+    await executeAction({action,chatId:jid,message,sock,owner:true,adminAuthorized:true,canRecall,enabled:()=>adminGroup.authorized(sock,jid),reply,registerSent:rememberAssistantReply,notifyOwner,sendAction:content=>adminGroup.send(sock,content,jid)});
+    return true;
+  }
+  if(isReminderRequest(body)){
+    const r=await reminderService.handle({chatId:jid,text:body,messageId:message.key.id,adminAuthorized:true});
+    if(r?.text)await reply(r.text);return true;
+  }
+  if(['#on','#off','#voz on','#voz off'].includes(command)){
+    const mode=await setChatbotMode(command==='#on'?'text':command==='#off'?'off':command==='#voz on'?'voice':'voice-off');
+    await updateAssistantProfileStatus(sock,mode!=='off',logger,true);
+    await reply('Modo global: '+mode+'. Solo afecta chats privados; este grupo es administrativo.');
+    return true;
+  }
+  if(command==='#perfil'||command==='#bio'){
+    const p=await readAssistantProfileStatus(sock);
+    await reply('Perfil Nexus vinculado\nNombre: '+String(sock.user?.name||'No disponible').slice(0,100)+'\nBiografía: '+(p.available?(p.status||'vacía'):'No verificable'));
+    return true;
+  }
+  if(command==='#estado'||command==='#diagnostico'){
+    const h=healthSnapshot();
+    await reply('🩺 Estado Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo privado: '+await getChatbotMode()+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nFirebase: '+(h.lastError?'último intento falló':h.lastWrite?'heartbeat confirmado':'pendiente'));
+    return true;
+  }
+  await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios y contactos con confirmación citada. No hay conversación IA en grupos.');
+  return true;
+}
 async function handleMessage(message, session, live = false) {
   if (!message?.message) return;
   const fromMe = !!message.key.fromMe;
@@ -305,11 +376,16 @@ async function handleMessage(message, session, live = false) {
   const owner = fromMe || isOwnerMessage(message.key, senderId);
   let plugin = commands.get(cmd);
 
+  // Única excepción: administración del grupo de una sola persona, sin IA ni memoria.
+  if(isGroup&&await handleAdminGroup(message,session,body,live))return;
   // En grupos, solo comandos explícitos de menú y creación de stickers.
   if (isGroup && (!plugin || plugin === assistantPlugin || !['#menu', '#s', '#sticker', '#stiker', '#s+a'].includes(cmd))) return;
 
   // El modo automático es global; #mute/#unmute permiten excluir un chat concreto.
   const selfChat = [session.sock?.user?.id,session.sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@')).includes(chatId.replace(/:\d+@/, '@'));
+  if(fromMe&&selfChat&&(['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz','#tts'].includes(cmd)||isReminderRequest(body)||parseContactIntent(body)||parseAction(body))) {
+    try{if(await adminGroup.configured())return;}catch{return;}
+  }
   const contactConfirm=isContactConfirmation({message,text:body,sock:session.sock,chatId});
   const contactRequest=fromMe&&selfChat&&!!parseContactIntent(body);
   let manualInvocation = !isGroup && (/^@nexus(?:\s|[,:]|$)/i.test(body)||contactConfirm||contactRequest);
@@ -412,7 +488,7 @@ async function handleMessage(message, session, live = false) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping, {manualInvocation,selfChat,liveAction,reminderService,canRecall,registerSent:rememberAssistantReply,notifyOwner}));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping, {manualInvocation,selfChat,liveAction,reminderService,canRecall,registerSent:rememberAssistantReply,notifyOwner,resolveOwnerDestination}));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {
@@ -552,6 +628,7 @@ async function connectToWhatsApp() {
     const session = activeSession;
     installSendLimiter(currentSock, run => withConnectedSocket(session, run));
     trackSentMessages(currentSock);
+    adminGroup.attach(currentSock);
     installGroupCache(currentSock);
     installPendingProgress(currentSock);
     installOfflineBatch(currentSock);
@@ -707,12 +784,10 @@ printBanner().finally(async () => {
   console.log('Nexus Assistant | WhatsApp + Stickers + IA\n');
   try {
     await initializeFirebase();
-    startHeartbeat({getDb:async()=>(await initializeFirebase()).rtdb,logger,notify:async text=>{
+    startHeartbeat({getDb:async()=>(await initializeFirebase()).rtdb,logger,canNotify:async()=>!!(activeSession.connected&&await adminGroup.destination(activeSession.sock)),notify:async text=>{
       const session=activeSession;
       if(!session?.connected||!session.sock)throw new Error('WhatsApp desconectado');
-      const jid=String(session.sock.user?.id||'').replace(/:\d+@/,'@');
-      if(!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(jid))throw new Error('Destino propio no confirmado');
-      const sent=await session.sock.sendMessage(jid,{text});
+      const sent=await adminGroup.send(session.sock,{text});
       if(!sent?.key?.id)throw new Error('Aviso sin confirmación');
     }});
     reminderService.start();

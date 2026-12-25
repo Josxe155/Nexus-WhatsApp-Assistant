@@ -55,7 +55,7 @@ function classify(text,profile,waiting) {
   if(waiting&&/^(?:si|claro|vale|ok|de acuerdo)[.! ]*$/.test(t))return {kind:'ask'};
   return null;
 }
-async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},now=Date.now()}) {
+async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},resolveOwnerDestination=null,now=Date.now()}) {
   const profile=loadProfile();
   if(!profile||!privateJid(chatId))return null;
   const self=selfJid(sock);
@@ -69,7 +69,7 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
     try{ms=await getOwnerActivity();}catch{}
     bounded(pending,key,now+TTL);
     const when=formatActivity(ms,profile.timeZone);
-    return (when?profile.display+' envió su último mensaje registrado el '+when+' (hora de Ecuador).':'Todavía no tengo una hora de actividad registrada de '+profile.display+'.')+' No puedo confirmar si está conectado ahora. Si quieres, puedes dejarle un recado; se lo enviaré a su chat privado.';
+    return (when?profile.display+' envió su último mensaje registrado el '+when+' (hora de Ecuador).':'Todavía no tengo una hora de actividad registrada de '+profile.display+'.')+' No puedo confirmar si está conectado ahora. Si quieres, puedes dejarle un recado; se lo enviaré a su registro privado.';
   }
   if(decision.kind==='cancel'){pending.delete(key);return 'De acuerdo, no enviaré ningún recado.';}
   if(decision.kind==='ask'||!decision.text){bounded(pending,key,now+TTL);return 'Escribe “dile que…” seguido del recado que deseas enviar a '+profile.display+'.';}
@@ -92,9 +92,11 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
   try {
     const sender=String(senderId||chatId).replace(/:\d+@/,'@');
     const who=privateJid(sender)?sender:'contacto privado';
-    const result=await sock.sendMessage(self,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
+    const dest=resolveOwnerDestination?await resolveOwnerDestination(sock):self;
+    if(!dest)throw new Error('Registro administrativo no verificado');
+    const result=await sock.sendMessage(dest,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
     if(!result?.key?.id)throw new Error('Envío no confirmado');
-    onSent(self,result.key.id,'text');
+    onSent(dest,result.key.id,'text');
     pending.delete(key);
     return 'Le envié tu recado a '+profile.display+'. Podrá verlo cuando abra su WhatsApp.';
   }catch{

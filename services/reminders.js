@@ -18,6 +18,7 @@ const MAX_TEXT = 240;
 const clean = value => String(value || '').replace(/\s+/g, ' ').trim();
 const normalize = value => clean(value).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const isPrivateChat = jid => typeof jid === 'string' && /^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(jid);
+const isStoredChat=jid=>isPrivateChat(jid)||/^\d+(?:-\d+)?@g\.us$/.test(String(jid||''));
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const HELP = 'Indica el texto y la hora del recordatorio. Ejemplos: «recuérdame enviar el trabajo en 10 minutos», «recuérdame mañana a las 15:30 entregar el informe», «recuérdame el 2027-01-05 a las 8 de la mañana estudiar». Hora de Ecuador continental. Entre un minuto y 30 días.';
 
@@ -106,7 +107,7 @@ function formatTime(ms) {
 function copyRows(current, now) {
   const out={};
   for(const [id,row] of Object.entries(current && typeof current==='object'?current:{})) {
-    if(!row || typeof row!=='object' || !isPrivateChat(row.chatId) || !Number.isFinite(row.dueAt)) continue;
+    if(!row || typeof row!=='object' || !isStoredChat(row.chatId) || !Number.isFinite(row.dueAt)) continue;
     // El historial de recordatorios es operativo y limitado, no es memoria de chat.
     if (row.state==='pending' && row.dueAt+GRACE < now) out[id]={...row,state:'expired',finishedAt:now};
     else if(row.state==='claimed' && (row.claimedAt||0)+GRACE < now) out[id]={...row,state:'uncertain',finishedAt:now};
@@ -134,8 +135,9 @@ function createReminderService({getDb,canDeliver,send,now=Date.now,logger=consol
     return {...current,[id]:{...row,state,finishedAt:ms}};
   });
 
-  async function handle({chatId,text,messageId}={}) {
-    if(!isPrivateChat(chatId))return null;
+  async function handle({chatId,text,messageId,adminAuthorized=false}={}) {
+    if(!isPrivateChat(chatId)&&!(adminAuthorized&&isStoredChat(chatId)))return null;
+    if(adminAuthorized&&!await safelyEnabled(chatId))return null;
     const receivedAt=now();
     const parsed=parseReminderRequest(text,receivedAt);
     if(!parsed)return null;
@@ -226,6 +228,16 @@ function createReminderService({getDb,canDeliver,send,now=Date.now,logger=consol
     }finally{ticking=false;}
   }
 
+  async function transferOwnerReminders(aliases,dest){
+    if(!/^\d+(?:-\d+)?@g\.us$/.test(String(dest||''))||!await safelyEnabled(dest))return false;
+    const valid=new Set((aliases||[]).filter(isPrivateChat).map(j=>j.replace(/:\d+@/,'@')));
+    const result=await mutate(current=>{
+      const rows=copyRows(current,now());
+      for(const [id,row] of Object.entries(rows))if(row.state==='pending'&&valid.has(row.chatId.replace(/:\d+@/,'@')))rows[id]={...row,chatId:dest};
+      return rows;
+    });
+    return result.committed===true;
+  }
   function start(){
     if(timer)return;
     timer=setInterval(()=>{void tick();},Math.max(CHECK_INTERVAL,timerInterval));
@@ -233,7 +245,7 @@ function createReminderService({getDb,canDeliver,send,now=Date.now,logger=consol
   }
   function stop(){if(timer)clearInterval(timer);timer=null;}
 
-  return {handle,tick,start,stop};
+  return {handle,tick,start,stop,transferOwnerReminders};
 }
 
 module.exports={createReminderService,parseReminderRequest,isReminderRequest,formatTime,PATH};
