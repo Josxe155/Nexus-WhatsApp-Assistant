@@ -1,12 +1,18 @@
 <div align="center">
 
 # ⚡ Nexus WhatsApp Assistant
-### NWA · WhatsApp, stickers e inteligencia artificial
+### Tu asistente Nexus en WhatsApp
+
+Conversaciones privadas, voz, visión, recados y herramientas útiles en un solo lugar.
 
 ![Node.js](https://img.shields.io/badge/Node.js-24%2B-339933?logo=nodedotjs&logoColor=white)
 ![WhatsApp](https://img.shields.io/badge/WhatsApp-Bot-25D366?logo=whatsapp&logoColor=white)
 ![Licencia](https://img.shields.io/badge/Licencia-Nexus-6441A5)
 ![KataBump](https://img.shields.io/badge/Hosting-KataBump-1F2937)
+![Firebase](https://img.shields.io/badge/Firebase-Memoria-FFCA28?logo=firebase&logoColor=black)
+![Node Tests](https://img.shields.io/badge/Pruebas-Node.js-218739?logo=nodedotjs&logoColor=white)
+![Privados](https://img.shields.io/badge/IA-Solo%20privados-1266A7)
+![Voz](https://img.shields.io/badge/Modo-Texto%20%7C%20Voz-7C3AED)
 
 [Funciones](#-funciones) · [Grupos](#-protección-de-grupos) · [Instalación](#-instalación) · [Seguridad](#-seguridad-y-privacidad) · [Licencia](#-licencias)
 
@@ -18,6 +24,9 @@
 - 💬 Chatbot en conversaciones privadas, con memoria de hasta 32 mensajes recientes (12.000 caracteres de contexto en texto).
 - 🎙️ Modo global exclusivo: `#voz on` activa solo voz, `#on` vuelve a solo texto y `#off` apaga la IA. Solo el propietario cambia el modo.
 - 🔒 Protección de grupos: los mensajes normales y los comandos de IA quedan bloqueados.
+- ✉️ Recados privados y última actividad del propietario.
+- 🗣️ Invoca Nexus con `@Nexus` o responde citando una respuesta del asistente desde tu propio número.
+- 📝 Herramientas de texto para resumir, traducir, explicar y corregir.
 - ⚙️ Controles de propietario y configuración del bot.
 - 🧩 Persistencia e integración con Firebase.
 
@@ -31,7 +40,7 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 | `#s` / `#sticker` / `#stiker` | Crear sticker |
 | `#s+a` | Crear sticker de video con sonido |
 
-La IA no procesa mensajes ni responde en grupos, incluso para el propietario y con el modo de voz activo. El chatbot automático y los demás comandos no responden en grupos. Se conservan las restricciones de los grupos autorizados y los límites del bot. La atención en privado mantiene su funcionamiento. Los controles de acceso a grupos autorizados y los límites de stickers son independientes de los modos de la IA.
+La IA no procesa mensajes ni responde en grupos, incluso para el propietario y con el modo de voz activo. El chatbot automático y los demás comandos no responden en grupos. Se conservan las restricciones de los grupos autorizados y los límites del bot. La atención en privado mantiene su funcionamiento. Una invocación escrita @Nexus o una cita no habilitan grupos. Los controles de acceso a grupos autorizados y los límites de stickers son independientes de los modos de la IA.
 
 ## 🚀 Instalación
 
@@ -51,6 +60,13 @@ Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión d
 
 | Comando | Función |
 | --- | --- |
+| `@Nexus <mensaje>` | Invocación escrita en privado, incluso desde el número vinculado |
+| Reply a Nexus | Continuar una respuesta citada, incluso desde el propio teléfono |
+| `#resumir` / `#explicar` | Resumir o explicar el texto que sigue |
+| `#traducir` / `#corregir` | Traducir o corregir el texto que sigue |
+| `#actividad` / `#quien` | Consultar actividad e identidad del propietario |
+| `#recado <texto>` | Enviar un recado explícito al propietario |
+| `#ayuda` | Mostrar las herramientas de IA |
 | `#chat <mensaje>` / `#ai <mensaje>` | Consulta manual en privado |
 | `#on` / `#off` | Solo texto / apagar IA global (solo propietario) |
 | `#mute` / `#unmute` | Silenciar o reactivar un chat (solo propietario) |

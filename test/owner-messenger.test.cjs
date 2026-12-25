@@ -10,7 +10,7 @@ function fixture(){
  const module={exports:{}};
  const run=vm.compileFunction(fs.readFileSync(path.join(__dirname,'../services/owner-messenger.js'),'utf8'),['require','module','__dirname']);
  run(id=>id==='node:fs'?{readFileSync:()=>JSON.stringify(profile)}:id==='./firebase'?{getOwnerActivity:async()=>Date.UTC(2027,0,1,20),recordOwnerActivity:async x=>recorded.push(x)}:require(id),module,__dirname);
- const sock={user:{id:'100:1@s.whatsapp.net'},sendMessage:async(jid,content)=>sent.push({jid,content})};
+ const sock={user:{id:'100:1@s.whatsapp.net'},sendMessage:async(jid,content)=>{sent.push({jid,content});return {key:{id:'sent-test'}};}};
  const req=(text,chat='200@s.whatsapp.net',extra={})=>module.exports.handleOwnerRequest({chatId:chat,senderId:chat,message:{key:{id:'id-'+text}},sock,text,...extra});
  return {...module.exports,recorded,sent,req};
 }

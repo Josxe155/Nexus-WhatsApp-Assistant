@@ -50,7 +50,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     proto,
     default() {
       socket = {
-        ev: makeEventBuffer({ debug: noop, trace: noop, warn: noop }), ws: new EventEmitter(),
+        user: {id:'999@s.whatsapp.net'}, ev: makeEventBuffer({ debug: noop, trace: noop, warn: noop }), ws: new EventEmitter(),
         sendMessage(jid, content) { sent.push({ socket: this, jid, content }); },
         relayMessage(jid, content) { sent.push({ socket: this, jid, content }); },
         sendPresenceUpdate(state, jid) { presence.push({ state, jid }); },
@@ -443,4 +443,20 @@ test('stickers siguen disponibles con IA apagada y chat silenciado, en privado y
   await bot.deliver('notify',dm,group);
   assert.equal(bot.handled.length,2);
   assert.deepEqual(bot.aiHandled,[]);
+});
+
+test('propietario puede citar una respuesta Nexus o invocar @Nexus sin responder mensajes propios normales', async()=>{
+ const bot=await startBot(noop,{chatbotEnabled:true});
+ const normal=message('self-plain');normal.key.fromMe=true;normal.message={conversation:'hola'};
+ const invoke=message('self-invoke');invoke.key.fromMe=true;invoke.message={conversation:'@Nexus explica esto'};
+ const quote=message('self-quote');quote.key.fromMe=true;quote.message={extendedTextMessage:{text:'sigue',contextInfo:{stanzaId:'prev',participant:'999@s.whatsapp.net',quotedMessage:{conversation:'*Nexus* respuesta'}}}};
+ await bot.deliver('notify',normal);
+ assert.equal(bot.aiHandled.length,0);
+ await bot.deliver('notify',invoke);
+ assert.equal(bot.aiHandled.length,1);
+ await bot.deliver('notify',quote);
+ assert.equal(bot.aiHandled.length,2);
+ const group=message('self-group','test@g.us');group.key.fromMe=true;group.message={conversation:'@Nexus hola'};
+ await bot.deliver('notify',group);
+ assert.equal(bot.aiHandled.length,2);
 });

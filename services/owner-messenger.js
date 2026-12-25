@@ -90,7 +90,8 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
   try {
     const sender=String(senderId||chatId).replace(/:\d+@/,'@');
     const who=privateJid(sender)?sender:'contacto privado';
-    await sock.sendMessage(self,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
+    const result=await sock.sendMessage(self,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
+    if(!result?.key?.id)throw new Error('Envío no confirmado');
     pending.delete(key);
     return 'Le envié tu recado a '+profile.display+'. Podrá verlo cuando abra su WhatsApp.';
   }catch{

@@ -8,7 +8,7 @@ const pino = require('pino');
 const qrcode = require('qrcode-terminal');
 const logger = require('./utils/logger');
 require('./utils/quietSignal').installQuietSignal();
-const { getMessageContent, dualUploadParentId } = require('./utils/common');
+const { getMessageContent, unwrapMessage, dualUploadParentId } = require('./utils/common');
 const { loadBaileys } = require('./utils/baileys');
 const { checkRateLimit, shouldNotifyLimit, rateLimitMessage, HEAVY_COMMANDS, STICKER_COMMANDS } = require('./utils/rateLimit');
 const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
@@ -188,6 +188,24 @@ let reconnectTimer = null;
 let reconnectAttempts = 0;
 
 const sentIds = new Set();
+const assistantSentIds = new Map();
+function rememberAssistantReply(chatId,id) {
+  if(!id)return;
+  assistantSentIds.set(id,chatId);
+  if(assistantSentIds.size>500)assistantSentIds.delete(assistantSentIds.keys().next().value);
+}
+function isNexusQuote(message,sock,chatId) {
+  const content=unwrapMessage(message?.message);
+  const ctx=content?.extendedTextMessage?.contextInfo || content?.imageMessage?.contextInfo || content?.videoMessage?.contextInfo || content?.documentMessage?.contextInfo || content?.audioMessage?.contextInfo;
+  if(!ctx?.stanzaId||!ctx.quotedMessage)return false;
+  if(assistantSentIds.get(ctx.stanzaId)===chatId)return true;
+  // Después de reiniciar, una cita al texto con marca Nexus del propio número también sirve.
+  const own=[sock?.user?.id,sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@'));
+  const participant=String(ctx.participant||'').replace(/:\d+@/,'@');
+  if(!own.includes(participant))return false;
+  const quote=getMessageContent({message:ctx.quotedMessage});
+  return /^\*Nexus\*(?:\s|$)/.test(quote);
+}
 function rememberSent(id) {
   if (!id) return;
   sentIds.add(id);
@@ -253,7 +271,8 @@ async function handleMessage(message, session, live = false) {
   if (isGroup && (!plugin || plugin === assistantPlugin || !['#menu', '#s', '#sticker', '#stiker', '#s+a'].includes(cmd))) return;
 
   // El modo automático es global; #mute/#unmute permiten excluir un chat concreto.
-  if (!plugin && !body.startsWith('#') && !fromMe) {
+  const ownerInvocation = fromMe && !isGroup && (/^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
+  if (!plugin && !body.startsWith('#') && (!fromMe || ownerInvocation)) {
     try {
       if (await isChatbotEnabled()) plugin = assistantPlugin;
     } catch (error) {
@@ -279,10 +298,10 @@ async function handleMessage(message, session, live = false) {
   if (!owner && (plugin.ownerOnly || !chatAllowed)) return logger.info(commandLog);
 
   // No se descarta el primer mensaje. Se agrupan los mensajes privados normales.
-  const automaticAssistant = plugin === assistantPlugin && !body.startsWith('#') && !fromMe;
+  const automaticAssistant = plugin === assistantPlugin && !body.startsWith('#') && (!fromMe || ownerInvocation);
   let assistantMessages;
   if (automaticAssistant) {
-    const pending = collectAssistantBatch(session, `${chatId}:${senderId}`, message, body);
+    const pending = collectAssistantBatch(session, `${chatId}:${fromMe?'self:'+senderId:senderId}`, message, body);
     if (!pending) return;
     const batch = await pending;
     if (session !== activeSession || !await isChatbotEnabled() || await isChatMuted(chatId)) return;
@@ -306,6 +325,7 @@ async function handleMessage(message, session, live = false) {
         if (!skipTyping && !await showAssistantTyping()) return;
         const sent = await sendAssistantMessage(session.sock, chatId, content, { quoted: message });
         rememberSent(sent?.key?.id);
+        rememberAssistantReply(chatId,sent?.key?.id);
         return sent;
       }
       return await session.sock.sendMessage(chatId, content, { quoted: message });

@@ -14,6 +14,7 @@ function loadAssistant(state, ai = {}, profile = {}) {
   const compile = vm.compileFunction(fs.readFileSync(file, 'utf8'), ['require', 'module', '__dirname'], { filename: file });
   compile((id) => {
     if (id === '../services/firebase') return {...state,getChatbotMode:state.getChatbotMode || (async()=>await state.isChatbotEnabled()?'text':'off')};
+    if (id === '../services/owner-messenger') return { handleOwnerRequest:async()=>null };
     if (id === '../services/image-generation') return { imageRequest:()=>null, sendGeneratedImage:async()=>{} };
     if (id === '../services/voice') return { sendVoiceReply: ai.sendVoiceReply || (async () => false) };
     if (id === '../services/nwa-chatbot') return { hasMedia: m => !!m.message?.imageMessage, respond: async (chat, sender, msg, _sock, prompt, batch) => ai.askText ? ai.askText(chat, sender, prompt, msg, batch) : 'respuesta IA' };
@@ -136,4 +137,16 @@ test('modo solo voz no duplica el texto; solo texto no genera voz', async()=>{
   assert.deepEqual(a.replies,[]);assert.deepEqual(audio,['respuesta IA']);
   mode='text';const b=ctx('#chat hola');await b.run(plugin);
   assert.deepEqual(b.replies,['respuesta IA']);assert.equal(audio.length,1);
+});
+
+test('comandos de escritura aplican la instrucción y respetan apagado',async()=>{
+ let enabled=true;const received=[];
+ const plugin=loadAssistant({isChatbotEnabled:async()=>enabled},{askText:async(_c,_s,p)=>{received.push(p);return 'resultado'}});
+ await ctx('#resumir Texto de ejemplo').run(plugin);
+ await ctx('#traducir inglés: hola').run(plugin);
+ assert.match(received[0],/Resume.*\nTexto de ejemplo/);
+ assert.match(received[1],/Traduce.*\ninglés: hola/);
+ enabled=false;
+ await ctx('#corregir un texto').run(plugin);
+ assert.equal(received.length,2);
 });
