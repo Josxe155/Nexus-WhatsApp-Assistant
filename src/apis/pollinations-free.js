@@ -64,7 +64,7 @@ export async function pollinationsTexto(texto,http=axios) {
 }
 export async function pollinationsVision(input,http=axios){
   const media=String(input.mimeType||'').split(';')[0];
-  let text='Analiza el archivo actual únicamente, responde en español y no inventes. '+(input.pregunta||'Describe el contenido.');
+  let text=(input.conversational?'Responde en español como en una conversación de WhatsApp, con una o dos frases naturales sobre el medio actual. Si es sticker o GIF, reacciona a su expresión sin describirlo literalmente. No hagas resúmenes ni informes, no inventes. ':'Analiza el archivo actual únicamente, responde en español y no inventes. ')+(input.pregunta||(input.conversational?'Responde brevemente.':'Describe el contenido.'));
   const content=[];
   if(input.buffer&&media.startsWith('image/')&&input.buffer.length<=12*1024*1024){
     content.push({type:'image_url',image_url:{url:'data:'+media+';base64,'+input.buffer.toString('base64')}});

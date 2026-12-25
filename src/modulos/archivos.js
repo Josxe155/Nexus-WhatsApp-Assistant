@@ -160,7 +160,7 @@ async function prepararVisual(sock, msgDescarga, message, tipo, texto = '', cita
   if (tipo === 'imagen') {
     const buffer = await descargarArchivo(sock, msgDescarga);
     const mimeType = message.imageMessage.mimetype || 'image/jpeg';
-    return { tipo, texto, buffer, mimeType, citado };
+    return { tipo, texto, userText:texto, buffer, mimeType, citado };
   }
 
   if (tipo === 'sticker') {
@@ -168,7 +168,8 @@ async function prepararVisual(sock, msgDescarga, message, tipo, texto = '', cita
     const mimeType = message.stickerMessage.mimetype || 'image/webp';
     return {
       tipo,
-      texto: texto || 'El usuario envió un sticker. Analiza lo visible y responde de forma natural, breve y con contexto emocional si se entiende.',
+      texto: texto || 'El usuario envió un sticker.',
+      userText:texto,
       buffer,
       mimeType,
       animado: Boolean(message.stickerMessage.isAnimated),
@@ -193,7 +194,7 @@ async function prepararVisual(sock, msgDescarga, message, tipo, texto = '', cita
       };
     }
 
-    return { tipo, texto: baseTexto, buffer, mimeType, animado: true, citado };
+    return { tipo, texto: baseTexto, userText:texto, buffer, mimeType, animado: true, citado };
   }
 
   if (tipo === 'video') {
@@ -213,7 +214,7 @@ async function prepararVisual(sock, msgDescarga, message, tipo, texto = '', cita
       };
     }
 
-    return { tipo, texto: baseTexto, buffer, mimeType, citado };
+    return { tipo, texto: baseTexto, userText:texto, buffer, mimeType, citado };
   }
 
   return null;

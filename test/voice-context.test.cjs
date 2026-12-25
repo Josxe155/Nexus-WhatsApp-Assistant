@@ -219,3 +219,14 @@ test('prueba persistente exacta de respuesta propia: no habilita otra conversaci
  assert.equal(await api.hasBotReplyProof(jid,'own-m2','recall'),true);
  assert.doesNotMatch(JSON.stringify([...values]),/own-m1|100@s.whatsapp.net/);
 });
+
+test('contexto de interlocutor informa su nombre sin incluir identificadores ni autoridad inventada',async()=>{
+ const calls=[];
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>null,isChatMuted:async()=>false}});
+ const options={manualInvocation:true,loadIntelligence:async()=>({responderTextoConIA:async p=>{calls.push(p);return 'Hola';}}),loadFiles:async()=>({prepararContenidoUsuario:async(_s,m)=>({tipo:'texto',texto:m.message.conversation})})};
+ const jid='100@lid',message={key:{remoteJid:jid},message:{conversation:'Hola'}};
+ await engine.respond(jid,jid,message,null,'Hola',[],{...options,speakerName:'Persona de prueba'});
+ assert.match(calls[0],/Persona de prueba/);assert.doesNotMatch(calls[0],/100@lid|es el propietario/);
+ await engine.respond(jid,jid,message,null,'Hola',[],{...options,speakerName:'123@lid',ownerVerified:true});
+ assert.match(calls[1],/es el propietario/);assert.doesNotMatch(calls[1],/123@lid/);
+});

@@ -110,3 +110,19 @@ test('no procesa visualización única envuelta ni DOCX con directorio inválido
  assert.equal((await prepararContenidoUsuario(null,msg)).tipo,'no_soportado');
  assert.equal(docxDentroDeLimite(Buffer.from('archivo dudoso')),false);
 });
+
+test('visión conversa sin hacer un resumen cuando no hay análisis explícito',async()=>{
+ const {visualRequestMode}=require('../services/nwa-chatbot');
+ const {construirGemini,construirOpenRouter}=await import('../src/apis/vision.js');
+ for(const tipo of ['imagen','sticker','gif','video']){
+  const mode=visualRequestMode({tipo,userText:''});
+  assert.equal(mode.conversational,true);
+  const gemini=construirGemini({tipo,buffer:Buffer.from('fixture'),mimeType:'image/png',...mode});
+  assert.match(gemini.contents[0].parts[0].text,/conversación de WhatsApp/);
+  const router=construirOpenRouter({tipo,buffer:Buffer.from('fixture'),mimeType:'image/png',...mode});
+  assert.match(router.messages[0].content[0].text,/No redactes un resumen/);
+ }
+ assert.equal(visualRequestMode({tipo:'imagen',userText:'descríbeme la imagen'}).conversational,false);
+ assert.equal(visualRequestMode({tipo:'video',userText:''},'Analiza este vídeo').conversational,false);
+ assert.equal(visualRequestMode({tipo:'documento',texto:'documento'}).conversational,false);
+});

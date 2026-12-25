@@ -11,6 +11,7 @@ const { parseContactIntent,handleContactApproval,requestContactFromPeer }=requir
 const { parseAction,executeAction,maybeReact }=require('../services/chat-actions');
 const { parseWebSearch,buscarWeb }=require('../services/web-search');
 const { snapshot:healthSnapshot }=require('../services/health');
+const { cleanName }=require('../services/contact-names');
 const { handleOwnerRequest,recognizeOwnerRequest } = require('../services/owner-messenger');
 const { updateAssistantProfileStatus, readAssistantProfileStatus, LABELS } = require('../utils/profileStatus');
 
@@ -161,9 +162,10 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     const generate = !media ? imageRequest(prompt) : null;
     if (generate&&!liveAction)return;
     if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply,{manualInvocation,onSent:registerSent});
-    const identity=recognizeOwnerRequest?.(cmd==='#quien'?body:prompt,message,sock);
+    const speakerName=cleanName(message.key.fromMe?sock?.user?.name:lookupSavedName(senderId,message.key.remoteJidAlt,message.key.participantAlt,message.key.senderPn)||message.pushName);
+    const identity=recognizeOwnerRequest?.(cmd==='#quien'?body:prompt,message,sock,speakerName);
     const ownerAnswer = identity ?? (cmd==='#medios' ? await describeStoredMedia(chatId,senderId) : !media ? await handleOwnerRequest({chatId,senderId,message,sock,text:['#actividad','#quien','#recado'].includes(cmd)?body:prompt,enabled:async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId),onSent:registerSent,resolveOwnerDestination,allowRelay:liveAction,lookupSavedName}) : null);
-    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation,ownerVerified:!!message.key.fromMe&&!!sock?.user?.id});
+    const answer = ownerAnswer ?? await respond(chatId, senderId, message, sock, prompt, batchMessages,{manualInvocation,ownerVerified:!!message.key.fromMe&&!!sock?.user?.id,speakerName});
     if (answer) {
       if(manualInvocation){if(!await isChatMuted(chatId))return reply(answer);return;}
       const mode = await getChatbotMode();

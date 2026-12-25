@@ -142,3 +142,12 @@ test('encuestas en lenguaje natural no requieren separador de barras',async()=>{
  assert.deepEqual(parseAction('crea una encuesta de ¿Cuál es tu color favorito? rojo, azul o verde').options,['rojo','azul','verde']);
  assert.deepEqual(parseAction('crea una encuesta de ¿Qué prefieres? gato, perro o pez').options,['gato','perro','pez']);
 });
+
+test('encuesta plural y solicitud de contacto en lenguaje natural reconocido',()=>{
+ const poll=parseAction('haz una encuesta de qué prefieren las personas los perros o los gatos');
+ assert.deepEqual(poll.options,['los perros','los gatos']);
+ assert.equal(poll.question,'¿qué prefieren las personas?');
+ const request=parseAction('quiero que me envíes el contacto de Persona Ejemplo');
+ assert.equal(request.type,'contact-request');assert.equal(request.name,'Persona Ejemplo');
+ assert.equal(parseAction('pídele verificación a la persona propietaria').type,'contact-request-followup');
+});

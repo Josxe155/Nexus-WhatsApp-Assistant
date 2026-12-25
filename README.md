@@ -153,3 +153,7 @@ Para verificar el propietario, usa `#verificarowner` o pregunta «@Nexus, ¿qui�
 Las respuestas del chatbot se adaptan a WhatsApp: negrita con un asterisco por lado, encabezados como negritas, tachado con una tilde, enlaces visibles y bloques de código conservados. No altera stickers.
 
 Cuando un interlocutor privado pide explícitamente un contacto, Nexus solicita autorización en el registro del propietario. Solo el propietario puede citar el aviso y responder OK o NO; si no hay un número previamente autorizado, debe responder OK +número. Nunca se comparte la agenda ni se entrega una tarjeta antes de esa aprobación.
+
+En imágenes, videos, GIF y stickers compartidos sin pedir análisis, Nexus responde en conversación natural y breve, no con un resumen de lo visible. Cuando se solicita expresamente analizar o describir un medio, responde a esa solicitud. Los documentos conservan su ruta de análisis. La creación de stickers es independiente.
+
+El contexto de cada interlocutor utiliza su identificador de WhatsApp internamente para aislar las conversaciones. A los proveedores solo se comunica el nombre disponible y la condición verificada de propietario cuando corresponde, nunca el LID o número como identificador adicional.

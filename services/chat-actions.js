@@ -13,7 +13,7 @@ function parsePollBody(value){
  const explicit=body.match(/^(.+?[?:])\s*(.+)$/s);
  if(explicit){question=explicit[1].replace(/:$/,'').trim();choices=explicit[2];}
  else{
-  const simple=body.match(/^[¿¡]?\s*((?:qu[eé]|cu[aá]l)\s+(?:prefieres|eliges|elegir[ií]as|te gusta m[aá]s|te parece mejor))\s*[,:\s]+\s*(.+)$/iu);
+  const simple=body.match(/^[¿¡]?\s*((?:qu[eé]|cu[aá]l)\s+(?:prefieres|eliges|elegir[ií]as|te gusta m[aá]s|te parece mejor|prefieren(?:\s+(?:las personas|la gente|los usuarios|ustedes|tus amigos))?|eligen(?:\s+(?:las personas|la gente|los usuarios|ustedes))?|es mejor))\s*[,:\s]+\s*(.+)$/iu);
   if(simple){question='¿'+simple[1].replace(/^[¿¡]/,'')+'?';choices=simple[2];}
  }
  const options=choices.split(/\s*(?:,|;|\s+o\s+|\s+u\s+|\s+vs\.?\s+|\s+versus\s+)\s*/iu).map(x=>clean(x).replace(/[?!.]+$/,'').trim()).filter(Boolean);
@@ -37,8 +37,8 @@ function parseAction(value){
  if(edit)return {type:'edit',text:clean(edit[1])};
  const card=text.match(/^(?:comparte|env[ií]a|manda)\s+(?:una\s+)?(?:tarjeta\s+de\s+)?contacto\s+(.+)$/i);
  if(card){const [name,number]=card[1].split('|').map(clean);return {type:'contact',name,number};}
- if(/^[¿¡]?(?:pidele|pide|solicita)\s+(?:la\s+)?autorizacion[.!? ]*$/.test(n))return {type:'contact-request-followup'};
- const request=text.match(/^[¿¡]?\s*(?:(?:puedes|podr[ií]as)\s+)?(?:p[aá]same|dame|env[ií]ame|comp[aá]rteme|comparte|manda|env[ií]a)\s+(?:(?:el|la)\s+)?(?:contacto|n[uú]mero)(?:\s+contacto)?\s+de\s+(.+)$/iu);
+ if(/^[¿¡]?(?:(?:puedes|podrias|quiero que)\s+)?(?:pidele|pide|solicita|pideles)\s+(?:(?:la|el)\s+)?(?:autorizacion|verificacion|permiso|confirmacion)(?:\s+a\s+[\p{L}\p{M} .'-]{1,80})?[.!? ]*$/u.test(n))return {type:'contact-request-followup'};
+ const request=text.match(/^[¿¡]?\s*(?:(?:puedes|podr[ií]as|quiero que|necesito que|me gustar[ií]a que)\s+)?(?:p[aá]same|dame|env[ií]ame|comp[aá]rteme|comparte|manda|env[ií]a|me\s+(?:env[ií]es|pases|compartas|des|mandes|facilites))\s+(?:(?:el|la)\s+)?(?:contacto|n[uú]mero)(?:\s+contacto)?\s+de\s+(.+)$/iu);
  if(request){
    const [name,...why]=request[1].replace(/[?!.]+$/,'').split(/\s+por(?:que)?\s+/i);
    return {type:'contact-request',name:clean(name),reason:clean(why.join(' por '))};
