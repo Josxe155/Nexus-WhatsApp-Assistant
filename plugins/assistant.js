@@ -7,7 +7,7 @@ const { respond, hasMedia, describeStoredMedia } = require('../services/nwa-chat
 const { sendVoiceReply } = require('../services/voice');
 const { imageRequest, sendGeneratedImage } = require('../services/image-generation');
 const { isReminderRequest }=require('../services/reminders');
-const { parseContactIntent,handleContactApproval,requestContactFromPeer }=require('../services/contact-approval');
+const { parseContactIntent,handleContactApproval,requestContactFromPeer,handleCountryCorrection }=require('../services/contact-approval');
 const { parseAction,executeAction,maybeReact }=require('../services/chat-actions');
 const { parseWebSearch,buscarWeb }=require('../services/web-search');
 const { snapshot:healthSnapshot }=require('../services/health');
@@ -140,6 +140,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     const enabled=async()=>(manualInvocation||await isChatbotEnabled())&&!await isChatMuted(chatId);
     if(!liveAction&&(parseContactIntent(prompt)||isReminderRequest(prompt)||parseAction(prompt)))return;
     if(liveAction&&message.key.fromMe&&await handleContactApproval({message,text:prompt,sock,chatId,owner,reply,registerSent,canSend:async jid=>!await isChatMuted(jid)}))return;
+    if(liveAction&&typeof handleCountryCorrection==='function'&&await handleCountryCorrection({message,text:prompt,chatId,sock,resolveOwnerDestination,registerSent,reply,canRecall}))return;
     const action=parseAction(prompt);
     if(action){
       if(!liveAction)return;

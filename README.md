@@ -157,3 +157,5 @@ Cuando un interlocutor privado pide explícitamente un contacto, Nexus solicita 
 En imágenes, videos, GIF y stickers compartidos sin pedir análisis, Nexus responde en conversación natural y breve, no con un resumen de lo visible. Cuando se solicita expresamente analizar o describir un medio, responde a esa solicitud. Los documentos conservan su ruta de análisis. La creación de stickers es independiente.
 
 El contexto de cada interlocutor utiliza su identificador de WhatsApp internamente para aislar las conversaciones. A los proveedores solo se comunica el nombre disponible y la condición verificada de propietario cuando corresponde, nunca el LID o número como identificador adicional.
+
+Si el destinatario cita una tarjeta de Nexus y dice «la persona es de Guatemala», Nexus reconoce el país y solicita una nueva autorización con el número correcto. No cambia el prefijo de un número ajeno por suposición; después de aprobar se envía una tarjeta corregida y se intenta retirar solo la tarjeta propia anterior. El prefijo identifica el plan telefónico, no la nacionalidad.

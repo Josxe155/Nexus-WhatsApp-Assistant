@@ -250,7 +250,7 @@ function rememberAssistantReply(chatId,id,type='text') {
 }
 function canRecall(jid,id,operation='recall'){
   const item=assistantSentIds.get(id);
-  return !!item&&item.chatId===jid&&(operation!=='edit'||item.type==='text');
+  return !!item&&item.chatId===jid&&(operation!=='edit'||item.type==='text')&&(operation!=='contact'||item.type==='contact');
 }
 async function canRecallStored(jid,id,operation='recall'){
   if(canRecall(jid,id,operation))return true;

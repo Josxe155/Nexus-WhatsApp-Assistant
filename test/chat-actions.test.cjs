@@ -162,3 +162,22 @@ test('tarjeta autorizada convierte un celular local ecuatoriano a +593 y no inve
  assert.equal(f.sent.length,2);
  assert.match(f.sent[1].content.contacts.contacts[0].vcard,/waid=593900000000:\+593900000000/);
 });
+
+test('corrige país de tarjeta citada solo tras autorización nueva y retira únicamente la tarjeta propia',async()=>{
+ const {handleCountryCorrection,countryCorrection,nationalNumber}=require('../services/contact-approval');
+ const f=fixture(),group='125@g.us',chatId='458@lid';
+ const quoted=quote('previous-card',false,owner,{contactMessage:{displayName:'Persona Ejemplo'}});
+ for(const [country,code] of [['Ecuador','EC'],['Venezuela','VE'],['Guatemala','GT'],['Japón','JP'],['Alemania','DE']]){
+  assert.equal(countryCorrection('No, la persona es de '+country,quoted).country,code);
+ }
+ const params={...f,chatId, message:quoted,text:'la persona es de Guatemala',resolveOwnerDestination:async()=>group};
+ await handleCountryCorrection({...params,canRecall:async()=>false});assert.equal(f.sent.length,0);
+ await handleCountryCorrection({...params,canRecall:async()=>true});assert.equal(f.sent.length,1);
+ assert.match(f.sent[0].content.text,/Guatemala.*502/);
+ const approval=quote('output-1');
+ await handleContactApproval({...f,message:approval,text:'OK +593900000000',chatId:group,owner:true,adminAuthorized:true});assert.equal(f.sent.length,1);
+ await handleContactApproval({...f,message:approval,text:'OK +50255555555',chatId:group,owner:true,adminAuthorized:true});assert.equal(f.sent.length,3);
+ assert.match(f.sent[1].content.contacts.contacts[0].vcard,/\+50255555555/);
+ assert.deepEqual(f.sent[2].content.delete,{remoteJid:chatId,id:'previous-card',fromMe:true});
+ assert.equal(nationalNumber('04121234567','VE'),'584121234567');
+});

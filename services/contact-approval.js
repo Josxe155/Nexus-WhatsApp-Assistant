@@ -3,6 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {unwrapMessage}=require('../utils/common');
 const {safeCard}=require('./chat-actions');
+const {getCountries,getCountryCallingCode,parsePhoneNumberFromString}=require('libphonenumber-js');
 const bare=j=>String(j||'').replace(/:\d+@/,'@');
 const norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 // Ecuador es la región predeterminada del propietario; no inferir otro país.
@@ -14,6 +15,27 @@ const phone=s=>{
  if(/^593\d{8,9}$/.test(value))return value;
  return null;
 };
+const countryNames=new Intl.DisplayNames(['es'],{type:'region'});
+const countries=new Map(getCountries().flatMap(code=>[[norm(countryNames.of(code)),code],[norm(code),code]]));
+for(const [name,code] of Object.entries({'eeuu':'US','ee. uu.':'US','estados unidos de america':'US','reino unido':'GB','inglaterra':'GB','republica dominicana':'DO','corea del sur':'KR','corea del norte':'KP','costa de marfil':'CI'}))countries.set(name,code);
+function countryCorrection(text,message){
+ const ctx=unwrapMessage(message?.message)?.extendedTextMessage?.contextInfo;
+ const quoted=unwrapMessage(ctx?.quotedMessage);
+ const card=quoted?.contactMessage||quoted?.contactsArrayMessage?.contacts?.[0];
+ if(!ctx?.stanzaId||!card)return null;
+ const match=norm(text).match(/^(?:(?:no|nexus|oye nexus)[, .!]+)*(?:(?:esa|esta|la)\s+persona\s+|(?:el|este|ese)\s+contacto\s+|(?:el|este|ese)\s+numero\s+)?(?:es|proviene|pertenece|vive|corrige(?:lo)?\s+a|cambia(?:lo)?\s+a)\s+(?:(?:de|en|a)\s+)?(?:el\s+|la\s+)?([\p{L} .'-]+?)[.!? ]*$/u);
+ if(!match)return null;
+ const country=countries.get(match[1].trim());
+ return {country,name:String(card.displayName||quoted?.contactsArrayMessage?.displayName||'').trim(),id:ctx.stanzaId};
+}
+function nationalNumber(value,country){
+ const raw=String(value||'').trim();
+ if(!raw||!country)return null;
+ const parsed=parsePhoneNumberFromString(raw,country);
+ // El país de un número no demuestra la nacionalidad de su titular.
+ if(!parsed||!parsed.isPossible()||parsed.countryCallingCode!==getCountryCallingCode(country)||parsed.country&&parsed.country!==country)return null;
+ return parsed.number.slice(1);
+}
 const pending=new Map();
 const peerPending=new Map(),peerRecent=new Map();let peerGlobal=[];
 function isSelf(sock,jid){
@@ -61,16 +83,23 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
     peerPending.delete(quoteId(message));await reply('Solicitud rechazada. No se compartió ningún contacto.');return true;
    }
    const supplied=String(text||'').match(/^ok\s+(\+?[\d ()-]+)[.! ]*$/i);
-   const number=peer.number||phone(supplied?.[1]);
+   const number=peer.country?nationalNumber(supplied?.[1],peer.country):peer.number||phone(supplied?.[1]);
    const card=safeCard(peer.name,number);
-   if(!card){await reply('No consta un número autorizado. Cita la solicitud original y responde OK +código de país y número (o un número local de Ecuador), solo si tienes consentimiento para compartir ese contacto.');return true;}
+   if(!card){await reply(peer.country?'Indica un número válido para '+countryNames.of(peer.country)+' (+'+getCountryCallingCode(peer.country)+') en un OK citado.':'No consta un número autorizado. Cita la solicitud original y responde OK +código de país y número (o un número local de Ecuador), solo si tienes consentimiento para compartir ese contacto.');return true;}
    peerPending.delete(quoteId(message));
    if(!await canSend(peer.requester)){await reply('El destinatario ya no está habilitado. No compartí el contacto.');return true;}
    try{
     const result=await sock.sendMessage(peer.requester,{contacts:card});
     if(!result?.key?.id)throw Error('No confirmado');
     registerSent(peer.requester,result.key.id,'contact');
-    await reply('✅ WhatsApp aceptó la tarjeta autorizada para '+peer.requester+'.');
+    let correction='';
+    if(peer.oldCardId){
+      try{
+       const removed=await sock.sendMessage(peer.requester,{delete:{remoteJid:peer.requester,id:peer.oldCardId,fromMe:true}});
+       correction=removed?.key?.id?' Tarjeta anterior de Nexus retirada.':' Retirada de la tarjeta anterior sin confirmar.';
+      }catch{correction=' No se pudo retirar la tarjeta anterior.';}
+    }
+    await reply('✅ WhatsApp aceptó la tarjeta autorizada para '+peer.requester+(peer.country?' con prefijo de '+countryNames.of(peer.country):'')+'.'+correction);
    }catch{await reply('El envío no se pudo confirmar. No lo repetiré automáticamente.');}
    return true;
  }
@@ -138,4 +167,28 @@ async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDe
  }catch{await reply('No pude confirmar la solicitud al propietario. No la repetiré automáticamente.');}
  return true;
 }
-module.exports={parseContactIntent,isContactConfirmation,handleContactApproval,requestContactFromPeer};
+async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDestination,registerSent=()=>{},reply,canRecall=()=>false,now=Date.now()}){
+ const correction=countryCorrection(text,message);
+ if(!correction||message?.key?.fromMe||!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(bare(chatId)))return false;
+ if(!correction.country){await reply('Indica el país del número de la tarjeta citada.');return true;}
+ if(!correction.name||!safeCard(correction.name,'12345678')||!await canRecall(chatId,correction.id,'contact')){
+  await reply('No puedo verificar que esa tarjeta fuera enviada por Nexus. Solicita el contacto de nuevo.');return true;
+ }
+ const group=await resolveOwnerDestination?.(sock);
+ if(!group||!/^\d+(?:-\d+)?@g\.us$/.test(group)){await reply('No puedo pedir autorización al propietario ahora.');return true;}
+ peerGlobal=peerGlobal.filter(t=>now-t<600000);
+ for(const [id,p] of peerPending)if(p.expiresAt<=now)peerPending.delete(id);
+ const rateKey=chatId+':correction';
+ if(peerGlobal.length>=6||peerPending.size>=20||now-(peerRecent.get(rateKey)||0)<600000){await reply('Ya hay una corrección reciente. Espera la decisión del propietario.');return true;}
+ peerRecent.set(rateKey,now);if(peerRecent.size>256)peerRecent.delete(peerRecent.keys().next().value);peerGlobal.push(now);
+ const label=countryNames.of(correction.country),prefix='+'+getCountryCallingCode(correction.country);
+ try{
+  const sent=await sock.sendMessage(group,{text:'🔐 *Corrección de tarjeta de contacto*\nSolicitante: '+chatId+'\nContacto: '+correction.name+'\nPaís del número solicitado: '+label+' ('+prefix+')\nCita este aviso con OK y el número correcto para ese país (o NO). Solo autoriza si tienes permiso para compartirlo. Se enviará una tarjeta nueva y se intentará retirar la anterior de Nexus. Caduca en cinco minutos.'});
+  if(!sent?.key?.id)throw Error('No confirmado');
+  peerPending.set(sent.key.id,{group,requester:chatId,name:correction.name,country:correction.country,oldCardId:correction.id,expiresAt:now+300000});
+  registerSent(group,sent.key.id,'text');
+  await reply('Entendido: indicas que el número del contacto es de '+label+' ('+prefix+'). Pedí autorización al propietario para corregir la tarjeta.');
+ }catch{await reply('No pude confirmar la solicitud de corrección.');}
+ return true;
+}
+module.exports={parseContactIntent,isContactConfirmation,handleContactApproval,requestContactFromPeer,handleCountryCorrection,countryCorrection,nationalNumber};
