@@ -1,7 +1,7 @@
 'use strict';
 
 const {
-  isChatMuted, setChatMuted, isChatbotEnabled, setChatbotEnabled,
+  isChatMuted, setChatMuted, isChatbotEnabled, setChatbotEnabled, getChatbotMode,
 } = require('../services/firebase');
 const { respond } = require('../services/nwa-chatbot');
 const { sendVoiceReply } = require('../services/voice');
@@ -22,14 +22,15 @@ function help() {
     '*🤖 NEXUS ASSISTANT*',
     '',
     '› `#chat <mensaje>` — Conversar con Nexus.',
-    '› `#on` / `#off` — Activar o desactivar el chatbot automático global.',
+    '› `#on` / `#off` — Solo texto / apagar la IA global.',
     '› `#mute` / `#unmute` — Silenciar o habilitar este chat (solo owner).',
     '› `#estado` — Consultar el estado del bot.',
-    '› `#voz on` / `#voz off` — Modo de voz independiente de este chat.',
+    '› `#voz on` / `#voz off` — Texto + voz / volver a solo texto (global; solo owner).',
   ].join('\n');
 }
 
 async function handler(message, sock, reply, isGroup, body, owner) {
+  if (isGroup || !privateChat(message)) return;
   const chatId = message.key.remoteJid;
   const senderId = senderIdOf(message);
   const [rawCommand, ...rest] = body.trim().split(/\s+/);
@@ -44,8 +45,8 @@ async function handler(message, sock, reply, isGroup, body, owner) {
     // La biografía es informativa; un fallo nunca impide activar/desactivar el chatbot.
     await updateAssistantProfileStatus(sock, enabled, console, true);
     return reply(enabled
-      ? '✅ *Chatbot global de Nexus activado.* Responderé automáticamente solo en chats privados que no estén silenciados.'
-      : '⏸️ *Chatbot global de Nexus desactivado.* El comando manual #chat sigue disponible.');
+      ? '✅ *Chatbot global de Nexus activado: solo texto.* Responderé únicamente en chats privados no silenciados, sin audio.'
+      : '⏸️ *Chatbot global de Nexus desactivado.* Sin respuestas de IA automáticas ni manuales. Los stickers y el menú siguen disponibles.');
   }
 
   if (cmd === '#mute' || cmd === '#unmute') {
@@ -56,12 +57,13 @@ async function handler(message, sock, reply, isGroup, body, owner) {
   }
 
   if (cmd === '#estado') {
-    const [enabled, muted] = await Promise.all([
-      isChatbotEnabled(), isChatMuted(chatId),
+    const [mode, muted] = await Promise.all([
+      getChatbotMode(), isChatMuted(chatId),
     ]);
+    const enabled = mode !== 'off';
     return reply([
       '*📊 ESTADO DE NEXUS ASSISTANT*',
-      `› Chatbot global: ${enabled ? 'Activado ✅' : 'Desactivado ⏸️'}`,
+      `› Chatbot global: ${mode === 'voice' ? 'Texto + voz 🔊' : enabled ? 'Solo texto ✅' : 'Desactivado ⏸️'}`,
       `› Este chat: ${muted ? 'Silenciado 🔇' : 'Habilitado 🔊'}`,
       `› Chat automático: ${muted ? 'Pausado en este chat 🔇' : enabled ? 'Activo en este chat ✅' : 'Inactivo ❌'}`,
     ].join('\n'));
@@ -74,8 +76,9 @@ async function handler(message, sock, reply, isGroup, body, owner) {
   const prompt = cmd === '#chat' || cmd === '#ai' ? arg : body.trim();
   if (!prompt) return reply('Escribe tu pregunta después de `#chat`. Usa `#chat ayuda` para ver los comandos.');
   try {
+    if (!await isChatbotEnabled()) return;
     const answer = await respond(chatId, senderId, message, sock, prompt);
-    if (answer) {
+    if (answer && await isChatbotEnabled()) {
       await reply(answer);
       if (!isGroup && privateChat(message)) {
         try { await sendVoiceReply(sock, message, answer); }
@@ -84,7 +87,7 @@ async function handler(message, sock, reply, isGroup, body, owner) {
     }
   } catch (error) {
     console.error('[AI]', error.message);
-    await reply('No pude obtener respuesta de Groq, Pollinations ni OpenRouter. Revisa la configuración de NWA.');
+    if (await isChatbotEnabled()) await reply('No pude obtener respuesta de Groq, Pollinations ni OpenRouter. Revisa la configuración de NWA.');
   }
 }
 

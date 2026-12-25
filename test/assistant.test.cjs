@@ -64,16 +64,16 @@ test('#mute y #unmute conservan un estado independiente por chat', async () => {
     async setChatMuted(chatId, muted) { if (muted) mutedChats.add(chatId); else mutedChats.delete(chatId); },
     async clearHistory() {},
   });
-  const mute = ctx('#mute', 'grupo-a@g.us');
+  const mute = ctx('#mute', '100@s.whatsapp.net');
   await mute.run(plugin);
-  assert.equal(mutedChats.has('grupo-a@g.us'), true);
-  assert.equal(mutedChats.has('grupo-b@g.us'), false);
-  const unmute = ctx('#unmute', 'grupo-a@g.us');
+  assert.equal(mutedChats.has('100@s.whatsapp.net'), true);
+  assert.equal(mutedChats.has('200@s.whatsapp.net'), false);
+  const unmute = ctx('#unmute', '100@s.whatsapp.net');
   await unmute.run(plugin);
-  assert.equal(mutedChats.has('grupo-a@g.us'), false);
+  assert.equal(mutedChats.has('100@s.whatsapp.net'), false);
 });
 
-test('#chat on y #chat off ya no son comandos de activación global', async () => {
+test('#chat no reactiva la IA global apagada', async () => {
   let stateChanges = 0;
   const prompts = [];
   const plugin = loadAssistant({
@@ -88,7 +88,9 @@ test('#chat on y #chat off ya no son comandos de activación global', async () =
   const off = ctx('#chat off');
   await off.run(plugin);
   assert.equal(stateChanges, 0);
-  assert.deepEqual(prompts, ['on', 'off']);
+  assert.deepEqual(prompts, []);
+  assert.deepEqual(on.replies, []);
+  assert.deepEqual(off.replies, []);
 });
 
 
@@ -105,4 +107,13 @@ test('el chatbot responde sin enviar reacciones al mensaje', async () => {
   assert.equal(chat.replies.length, 1);
   assert.match(chat.replies[0], /respuesta IA/);
   assert.equal(chat.socketCalls.some(({ content }) => content?.react), false);
+});
+
+test('el propietario tampoco puede invocar el chatbot directamente en un grupo', async () => {
+  let calls=0;
+  const plugin=loadAssistant({isChatbotEnabled:async()=>true},{askText:async()=>{calls++;return 'respuesta'}});
+  const group=ctx('#chat hola','grupo@g.us',true);
+  await group.run(plugin);
+  assert.equal(calls,0);
+  assert.deepEqual(group.replies,[]);
 });

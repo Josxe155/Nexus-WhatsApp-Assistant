@@ -39,6 +39,7 @@ function serialized(key, fn) {
   return current;
 }
 async function respond(chatId, senderId, message, sock, fallbackText = '') {
+  if (String(chatId || '').endsWith('@g.us')) return null;
   const key = `${chatId}:${senderId}`;
   return serialized(key, async () => {
     const [ia, archivos] = await Promise.all([intelligence(), files()]);

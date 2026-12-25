@@ -12,7 +12,8 @@ let initPromise;
 // Cache local para evitar lecturas repetidas de Realtime Database en cada mensaje.
 const STATE_CACHE_MS = 30_000;
 const HISTORY_LIMIT = 32;
-let chatbotEnabledCache = null;
+let chatbotModeCache = null;
+let modeWriteQueue = Promise.resolve();
 const mutedChatsCache = new Map();
 
 function parseServiceAccount() {
@@ -69,20 +70,35 @@ async function setChatMuted(chatId, muted) {
   else await ref.remove();
   mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });
 }
-async function isChatbotEnabled() {
+// Un único estado global: los valores booleanos anteriores migran sin perder el estado.
+async function getChatbotMode() {
   requireReady();
-  if (chatbotEnabledCache && chatbotEnabledCache.expiresAt > Date.now()) return chatbotEnabledCache.value;
+  await modeWriteQueue.catch(() => {});
+  if (chatbotModeCache && chatbotModeCache.expiresAt > Date.now()) return chatbotModeCache.value;
   const snap = await rtdb.ref('nexus/chatbot/enabled/global').get();
-  const value = snap.exists() && snap.val() === true;
-  chatbotEnabledCache = { value, expiresAt: Date.now() + STATE_CACHE_MS };
+  const raw = snap.exists() ? snap.val() : false;
+  const value = raw === 'voice' ? 'voice' : raw === true || raw === 'text' ? 'text' : 'off';
+  chatbotModeCache = { value, expiresAt: Date.now() + STATE_CACHE_MS };
   return value;
 }
-async function setChatbotEnabled(enabled) {
+async function setChatbotMode(mode) {
   requireReady();
-  const ref = rtdb.ref('nexus/chatbot/enabled/global');
-  if (enabled) await ref.set(true);
-  else await ref.remove();
-  chatbotEnabledCache = { value: !!enabled, expiresAt: Date.now() + STATE_CACHE_MS };
+  if (!['text', 'voice', 'off'].includes(mode)) throw new Error('Modo no válido.');
+  // Serializar las órdenes para que la última recibida reemplace a las anteriores.
+  const operation = modeWriteQueue.catch(() => {}).then(async () => {
+    const ref = rtdb.ref('nexus/chatbot/enabled/global');
+    if (mode === 'off') await ref.remove();
+    else await ref.set(mode === 'text' ? true : 'voice');
+    chatbotModeCache = { value: mode, expiresAt: Date.now() + STATE_CACHE_MS };
+  });
+  modeWriteQueue = operation;
+  await operation;
+}
+async function isChatbotEnabled() {
+  return (await getChatbotMode()) !== 'off';
+}
+async function setChatbotEnabled(enabled) {
+  await setChatbotMode(enabled ? 'text' : 'off');
 }
 async function getHistory(chatId, senderId) {
   requireReady();
@@ -117,6 +133,6 @@ async function setChatbotSetting(chatId, key, value) {
 
 module.exports = {
   initializeFirebase, isChatMuted, setChatMuted,
-  isChatbotEnabled, setChatbotEnabled, getHistory, saveHistory, clearHistory,
+  isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory, clearHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
 };

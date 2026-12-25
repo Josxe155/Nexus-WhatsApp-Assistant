@@ -16,7 +16,7 @@
 
 - 🎨 Creación de stickers a partir de imágenes y videos.
 - 💬 Chatbot en conversaciones privadas, con memoria de hasta 32 mensajes recientes (12.000 caracteres de contexto en texto).
-- 🎙️ Modo de voz independiente: `#voz on` lo activa, `#voz off` lo desactiva; texto y audio en chats privados. Apagado por defecto, utiliza Google TTS únicamente tras activarlo.
+- 🎙️ Modo global exclusivo: `#voz on` activa texto y voz, `#on` vuelve a solo texto y `#off` apaga la IA. Solo el propietario cambia el modo.
 - 🔒 Protección de grupos: los mensajes normales y los comandos de IA quedan bloqueados.
 - ⚙️ Controles de propietario y configuración del bot.
 - 🧩 Persistencia e integración con Firebase.
@@ -31,7 +31,7 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 | `#s` / `#sticker` / `#stiker` | Crear sticker |
 | `#s+a` | Crear sticker de video con sonido |
 
-El chatbot automático y los demás comandos no responden en grupos. Se conservan las restricciones de los grupos autorizados y los límites del bot. La atención en privado mantiene su funcionamiento.
+La IA no procesa mensajes ni responde en grupos, incluso para el propietario y con el modo texto + voz activo. El chatbot automático y los demás comandos no responden en grupos. Se conservan las restricciones de los grupos autorizados y los límites del bot. La atención en privado mantiene su funcionamiento. Los controles de acceso a grupos autorizados y los límites de stickers son independientes de los modos de la IA.
 
 ## 🚀 Instalación
 
@@ -52,13 +52,13 @@ Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión d
 | Comando | Función |
 | --- | --- |
 | `#chat <mensaje>` / `#ai <mensaje>` | Consulta manual en privado |
-| `#on` / `#off` | Activar o desactivar respuestas automáticas privadas (solo propietario) |
+| `#on` / `#off` | Solo texto / apagar IA global (solo propietario) |
 | `#mute` / `#unmute` | Silenciar o reactivar un chat (solo propietario) |
 | `#estado` | Consultar estado |
 | `#voz` / `#tts` | Consultar estado y ayuda de voz |
-| `#voz on` / `#voz off` | Texto más notas de voz; control independiente por chat |
+| `#voz on` / `#voz off` | Texto más notas de voz / solo texto (global, solo propietario) |
 
-El modo de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; el texto permanece completo aun cuando falle la síntesis. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
+El último comando global sustituye al anterior. El estado persiste en Firebase; `#off` deshabilita también consultas manuales de IA, sin apagar stickers. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; el texto permanece completo aun cuando falle la síntesis. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
 
 ## 🧠 Arquitectura e integración
 

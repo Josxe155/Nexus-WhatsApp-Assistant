@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, assistantHandler } = {}) {
+async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, assistantHandler } = {}) {
   const { makeEventBuffer, proto } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -99,7 +99,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './services/nwa-chatbot': { hasMedia: () => false },
     './services/firebase': {
       initializeFirebase: async () => {},
-      isChatMuted: async () => false,
+      isChatMuted: async () => muted,
       isChatbotEnabled: async () => chatbotEnabled,
     },
     './plugins/voice': { command: '#voz', aliases: ['#tts'], handler: plugin.handler },
@@ -427,4 +427,14 @@ test('el chatbot automático omite el primer mensaje y envía el segundo con pre
   assert.equal(bot.timers.filter(timer => timer.ms === 3000).length, 1);
   const outgoing = bot.sent.find(item => item.content?.text === '*Nexus* respuesta automática');
   assert.ok(outgoing, 'el mensaje debe salir con Nexus en negrita y sin corchetes');
+});
+
+test('stickers siguen disponibles con IA apagada y chat silenciado, en privado y grupos autorizados', async () => {
+  const bot = await startBot(noop,{chatbotEnabled:false, muted:true, allowed:true});
+  const dm=message('sticker-dm');
+  const group=message('sticker-group','grupo@g.us');
+  group.key.participant=firstChat;
+  await bot.deliver('notify',dm,group);
+  assert.equal(bot.handled.length,2);
+  assert.deepEqual(bot.aiHandled,[]);
 });

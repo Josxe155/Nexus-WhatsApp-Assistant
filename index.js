@@ -255,12 +255,15 @@ async function handleMessage(message, session) {
   if (!plugin || !firstTime(message, session.handledIds)) return;
 
   const commandLog = describeCommand(message, body, isGroup, session.sock);
-  try {
-    const muted = await isChatMuted(chatId);
-    if (muted && !(owner && ['#on', '#off', '#unmute', '#estado'].includes(cmd))) return;
-  } catch (error) {
-    logger.error(`No se pudo verificar el estado persistente: ${error.message}`);
-    return;
+  // Los controles de silencio de la IA no desactivan stickers ni menú.
+  if (plugin === assistantPlugin || plugin.command === '#voz') {
+    try {
+      const muted = await isChatMuted(chatId);
+      if (muted && !(owner && ['#on', '#off', '#unmute', '#estado', '#voz', '#tts'].includes(cmd))) return;
+    } catch (error) {
+      logger.error(`No se pudo verificar el estado persistente: ${error.message}`);
+      return;
+    }
   }
   const assistantChatTypeEnabled = isGroup ? getSetting('groups') !== false : getSetting('private') !== false;
   const chatAllowed = isChatAllowed(isGroup, chatId)

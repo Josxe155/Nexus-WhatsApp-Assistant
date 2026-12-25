@@ -23,8 +23,8 @@ const USER_MENU = [
   '',
   '› *#chat <mensaje>*',
   '   Conversar con Nexus Assistant.',
-  '› *#voz on / #voz off*',
-  '   Activar o desactivar las notas de voz de Nexus en este chat.',
+  '› *#voz*',
+  '   Consultar el modo global del chatbot.',
   '',
   '*EDITAR Y CONVERTIR*',
   '',
@@ -52,7 +52,7 @@ const handler = async (message, sock, reply, isGroup, body, owner = false) => {
   const lines = isGroup
     ? [...USER_MENU.slice(0, USER_MENU.indexOf('*INTELIGENCIA ARTIFICIAL*')), '🛡️ En grupos solo se permiten menú y creación de stickers. La IA y otros comandos funcionan únicamente en privado.', '', `_Duración máxima del sticker de video: ${stickerSeconds(owner)} s._`]
     : [...USER_MENU, '', `_Duración máxima del sticker de video: ${stickerSeconds(owner)} s._`];
-  if (owner && !isGroup) lines.push('', '_Menú para el dueño:_ `#menu-owner`', '`#on` / `#off` — Activar o desactivar el chatbot automático global.', '`#mute` / `#unmute` — Silenciar o reactivar este chat.');
+  if (owner && !isGroup) lines.push('', '_Menú para el dueño:_ `#menu-owner`', '`#on` / `#off` — Solo texto / apagar IA global.', '`#mute` / `#unmute` — Silenciar o reactivar este chat.', '`#voz on` — Texto + voz global.');
   await reply(`\n${lines.join('\n')}`);
 };
 
