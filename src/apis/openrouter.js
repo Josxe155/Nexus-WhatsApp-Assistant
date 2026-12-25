@@ -17,7 +17,7 @@ function limitarEntrada(texto = '', opciones = {}) {
 }
 
 function modelosOpenRouter() {
-  return [...new Set([CONFIG.modelos.openrouterTexto, ...(CONFIG.modelos.openrouterRespaldo || [])].filter(Boolean))];
+  return ['openrouter/free'];
 }
 
 async function intentarOpenRouter(modelo, texto, opciones = {}) {

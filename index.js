@@ -14,6 +14,7 @@ const { checkRateLimit, shouldNotifyLimit, rateLimitMessage, HEAVY_COMMANDS, STI
 const { isOwner, isOwnerMessage, addOwner, OWNERS } = require('./config/owner');
 const { isChatAllowed, getSetting } = require('./config/settings');
 const assistantPlugin = require('./plugins/assistant');
+const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
   initializeFirebase, isChatMuted, isChatbotEnabled,
@@ -145,20 +146,23 @@ function newCommandSession() {
     connected: false,
     waiting: null,
     handledIds: new Set(),
+    assistantBatches: new Map(),
     startedAt: Math.floor(Date.now() / 1000),
   };
 }
 
 let activeSession = newCommandSession();
 
-// Primer mensaje automático omitido una vez por conversación y remitente.
-const firstAutomaticMessages = new Set();
-function isFirstAutomaticMessage(chatId, senderId) {
-  const key = `${chatId}:${senderId}`;
-  if (firstAutomaticMessages.has(key)) return false;
-  firstAutomaticMessages.add(key);
-  if (firstAutomaticMessages.size > 20_000) firstAutomaticMessages.delete(firstAutomaticMessages.values().next().value);
-  return true;
+// Ventana fija de dos segundos, una tanda por chat/remitente privado.
+function collectAssistantBatch(session, key, message, body) {
+  const existing = session.assistantBatches.get(key);
+  if (existing) { existing.push({message, body}); return null; }
+  const entries = [{message,body}];
+  session.assistantBatches.set(key, entries);
+  return new Promise(resolve => setTimeout(() => {
+    session.assistantBatches.delete(key);
+    resolve(entries);
+  }, 2000));
 }
 
 async function withConnectedSocket(session, run) {
@@ -233,7 +237,7 @@ async function handleMessage(message, session) {
   const chatId = message.key.remoteJid;
   if (!chatId || chatId === 'status@broadcast' || chatId.endsWith('@newsletter')) return;
 
-  const body = getMessageContent(message);
+  let body = getMessageContent(message);
   if (!body && !hasAssistantMedia(message)) return;
   const cmd = body ? body.split(/\s+/, 1)[0].toLowerCase() : '';
   const isGroup = chatId.endsWith('@g.us');
@@ -270,23 +274,32 @@ async function handleMessage(message, session) {
     || (plugin === assistantPlugin && assistantChatTypeEnabled);
   if (!owner && (plugin.ownerOnly || !chatAllowed)) return logger.info(commandLog);
 
-  // El primer mensaje automático de cada remitente/chat se registra y se omite.
-  // Los comandos manuales (#chat, etc.) no se ven afectados.
+  // No se descarta el primer mensaje. Se agrupan los mensajes privados normales.
   const automaticAssistant = plugin === assistantPlugin && !body.startsWith('#') && !fromMe;
-  if (automaticAssistant && !hasAssistantMedia(message) && isFirstAutomaticMessage(chatId, senderId)) return;
+  let assistantMessages;
+  if (automaticAssistant) {
+    const pending = collectAssistantBatch(session, `${chatId}:${senderId}`, message, body);
+    if (!pending) return;
+    const batch = await pending;
+    if (session !== activeSession || !await isChatbotEnabled() || await isChatMuted(chatId)) return;
+    assistantMessages = batch.map(item=>item.message);
+    message = batch.at(-1).message;
+    body = batch.map(item=>item.body).filter(Boolean).join('\n');
+  }
 
-  const reply = async (txt) => {
+  const showAssistantTyping = async () => {
+    const showTyping = !body.startsWith('#') || /^#(chat|ai)\s+/i.test(body);
+    if (!showTyping) return true;
+    try { await session.sock.sendPresenceUpdate?.('composing', chatId); } catch {}
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    try { await session.sock.sendPresenceUpdate?.('paused', chatId); } catch {}
+    return session === activeSession && await isChatbotEnabled() && !await isChatMuted(chatId);
+  };
+  const reply = async (txt, {skipTyping=false} = {}) => {
     try {
       const content = { text: `*Nexus* ${txt}` };
       if (plugin === assistantPlugin) {
-        // Presencia estándar de escritura; el intervalo es de cortesía, no una garantía
-        // contra restricciones de WhatsApp. Los errores de presencia no bloquean la respuesta.
-        const showTyping = !body.startsWith('#') || /^#(chat|ai)\s+/i.test(body);
-        if (showTyping) {
-          try { await session.sock.sendPresenceUpdate?.('composing', chatId); } catch {}
-          await new Promise(resolve => setTimeout(resolve, 3000));
-          try { await session.sock.sendPresenceUpdate?.('paused', chatId); } catch {}
-        }
+        if (!skipTyping && !await showAssistantTyping()) return;
         const sent = await sendAssistantMessage(session.sock, chatId, content, { quoted: message });
         rememberSent(sent?.key?.id);
         return sent;
@@ -324,7 +337,7 @@ async function handleMessage(message, session) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {
@@ -617,6 +630,7 @@ printBanner().finally(async () => {
   try {
     await initializeFirebase();
     connectToWhatsApp();
+    checkProviders(logger).catch(() => logger.warn('[IA] Diagnóstico de acceso no disponible.'));
   } catch (error) {
     logger.error(`No se pudo iniciar Nexus Assistant: ${error.message}`);
     process.exitCode = 1;

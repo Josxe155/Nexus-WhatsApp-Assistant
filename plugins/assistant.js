@@ -3,12 +3,13 @@
 const {
   isChatMuted, setChatMuted, isChatbotEnabled, setChatbotEnabled, getChatbotMode,
 } = require('../services/firebase');
-const { respond } = require('../services/nwa-chatbot');
+const { respond, hasMedia } = require('../services/nwa-chatbot');
 const { sendVoiceReply } = require('../services/voice');
+const { imageRequest, sendGeneratedImage } = require('../services/image-generation');
 const { updateAssistantProfileStatus } = require('../utils/profileStatus');
 
 const command = '#chat';
-const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado'];
+const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#imagen'];
 
 function senderIdOf(message) {
   return String(message.key.participant || message.key.remoteJid || '').replace(/:\d+@/, '@');
@@ -25,11 +26,12 @@ function help() {
     '› `#on` / `#off` — Solo texto / apagar la IA global.',
     '› `#mute` / `#unmute` — Silenciar o habilitar este chat (solo owner).',
     '› `#estado` — Consultar el estado del bot.',
-    '› `#voz on` / `#voz off` — Texto + voz / volver a solo texto (global; solo owner).',
+    '› `#imagen <descripción>` — Generar una imagen real en privado.',
+    '› `#voz on` / `#voz off` — Solo voz / volver a solo texto (global; solo owner).',
   ].join('\n');
 }
 
-async function handler(message, sock, reply, isGroup, body, owner) {
+async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping) {
   if (isGroup || !privateChat(message)) return;
   const chatId = message.key.remoteJid;
   const senderId = senderIdOf(message);
@@ -63,31 +65,43 @@ async function handler(message, sock, reply, isGroup, body, owner) {
     const enabled = mode !== 'off';
     return reply([
       '*📊 ESTADO DE NEXUS ASSISTANT*',
-      `› Chatbot global: ${mode === 'voice' ? 'Texto + voz 🔊' : enabled ? 'Solo texto ✅' : 'Desactivado ⏸️'}`,
+      `› Chatbot global: ${mode === 'voice' ? 'Solo voz 🔊' : enabled ? 'Solo texto ✅' : 'Desactivado ⏸️'}`,
       `› Este chat: ${muted ? 'Silenciado 🔇' : 'Habilitado 🔊'}`,
       `› Chat automático: ${muted ? 'Pausado en este chat 🔇' : enabled ? 'Activo en este chat ✅' : 'Inactivo ❌'}`,
     ].join('\n'));
   }
 
-  if (cmd === '#chat' && (!arg || ['ayuda', 'help'].includes(lowerArg))) return reply(help());
+  const media = typeof hasMedia === 'function' && (hasMedia(message) || batchMessages?.some(hasMedia));
+  if (cmd === '#chat' && (!arg || ['ayuda', 'help'].includes(lowerArg)) && !media) return reply(help());
 
   if (cmd === '#chat' && lowerArg === 'reset') return reply('El motor NWA gestiona su contexto; este comando ya no está disponible.');
 
   const prompt = cmd === '#chat' || cmd === '#ai' ? arg : body.trim();
-  if (!prompt) return reply('Escribe tu pregunta después de `#chat`. Usa `#chat ayuda` para ver los comandos.');
+  if (!prompt && !media && cmd !== '#imagen') return;
   try {
     if (!await isChatbotEnabled()) return;
-    const answer = await respond(chatId, senderId, message, sock, prompt);
-    if (answer && await isChatbotEnabled()) {
-      await reply(answer);
-      if (!isGroup && privateChat(message)) {
-        try { await sendVoiceReply(sock, message, answer); }
-        catch (_) { console.warn('[TTS] No se pudo enviar voz; se conservó la respuesta escrita.'); }
-      }
+    const generate = !media ? imageRequest(cmd === '#imagen' ? body : prompt) : null;
+    if (generate) return await sendGeneratedImage(sock,message,generate.prompt,reply);
+    const answer = await respond(chatId, senderId, message, sock, prompt, batchMessages);
+    if (answer) {
+      const mode = await getChatbotMode();
+      if (mode === 'voice') {
+        try {
+          if (showTyping && !await showTyping()) return;
+          const current = await getChatbotMode();
+          if (current === 'text') return reply(answer,{skipTyping:true});
+          if (current !== 'voice') return;
+          // Solo audio: jamás duplicar el contenido como mensaje de texto.
+          await sendVoiceReply(sock,message,answer);
+        } catch (_) {
+          console.warn('[TTS] No se pudo enviar una respuesta de voz.');
+          if (await getChatbotMode()==='voice') await reply('No pude generar la nota de voz. Puedes usar #on para recibir texto.',{skipTyping:true});
+        }
+      } else if (mode === 'text') await reply(answer);
     }
   } catch (error) {
     console.error('[AI]', error.message);
-    if (await isChatbotEnabled()) await reply('No pude obtener respuesta de Groq, Pollinations ni OpenRouter. Revisa la configuración de NWA.');
+    if (await isChatbotEnabled()) await reply('No pude obtener una respuesta de los proveedores configurados. Revisa la configuración de NWA.');
   }
 }
 

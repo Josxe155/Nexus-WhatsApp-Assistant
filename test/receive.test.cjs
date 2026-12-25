@@ -97,6 +97,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './utils/soundSticker': { rememberSoundSticker: noop },
     './utils/tempCleaner': { startTempCleaner: noop },
     './services/nwa-chatbot': { hasMedia: () => false },
+    './services/provider-status': { checkProviders: async () => {} },
     './services/firebase': {
       initializeFirebase: async () => {},
       isChatMuted: async () => muted,
@@ -106,7 +107,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './plugins/menu': { command: '#menu', aliases: ['#ayuda'], handler: plugin.handler },
     './plugins/assistant': {
       command: '#chat',
-      aliases: ['#ai', '#vision', '#on', '#off', '#mute', '#unmute', '#estado'],
+      aliases: ['#ai', '#vision', '#on', '#off', '#mute', '#unmute', '#estado', '#imagen'],
       handler: assistantHandler || (msg => aiHandled.push(msg.key.id)),
     },
   };
@@ -120,7 +121,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     Date: class extends Date { static now() { return now; } },
     process: { env: pairingNumber ? { PAIRING_NUMBER: pairingNumber } : {}, on: noop, platform: 'linux' },
     console: { log: msg => output.push(msg) },
-    setTimeout(fn, ms) { timers.push({ fn, ms }); if (ms === 3000) queueMicrotask(fn); else reconnect = fn; return 1; },
+    setTimeout(fn, ms) { timers.push({ fn, ms }); if (ms === 2000 || ms === 3000) queueMicrotask(fn); else reconnect = fn; return 1; },
     clearTimeout: noop,
   }, { filename: 'index.js' });
   await idle();
@@ -412,21 +413,25 @@ test('los comandos manuales del chatbot tampoco responden en grupos', async () =
 });
 
 
-test('el chatbot automático omite el primer mensaje y envía el segundo con prefijo y presencia de escritura', async () => {
+test('dos mensajes rápidos se agrupan y reciben una respuesta con presencia', async () => {
+  const batches = [];
   const bot = await startBot(noop, {
     chatbotEnabled: true,
-    assistantHandler: async (_msg, _sock, reply) => reply('respuesta automática'),
+    assistantHandler: async (_msg, _sock, reply, _group, body, _owner, entries) => {
+      batches.push({body, count:entries.length});
+      return reply('respuesta automática');
+    },
   });
   const first = message('auto-first');
   first.message = { conversation: 'hola' };
   const second = message('auto-second');
   second.message = { conversation: 'siguiente mensaje' };
-  await bot.deliver('notify', first);
-  await bot.deliver('notify', second);
+  await bot.deliver('notify', first, second);
+  assert.deepEqual(batches, [{body:'hola\nsiguiente mensaje',count:2}]);
   assert.deepEqual(bot.presence.map(item => item.state), ['composing', 'paused']);
+  assert.equal(bot.timers.filter(timer => timer.ms === 2000).length, 1);
   assert.equal(bot.timers.filter(timer => timer.ms === 3000).length, 1);
-  const outgoing = bot.sent.find(item => item.content?.text === '*Nexus* respuesta automática');
-  assert.ok(outgoing, 'el mensaje debe salir con Nexus en negrita y sin corchetes');
+  assert.equal(bot.sent.filter(item => item.content?.text === '*Nexus* respuesta automática').length,1);
 });
 
 test('stickers siguen disponibles con IA apagada y chat silenciado, en privado y grupos autorizados', async () => {

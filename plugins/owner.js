@@ -129,7 +129,7 @@ const ADMIN_MENU = [
   '› *#mute* / *#unmute*',
   '   Silenciar o habilitar el chat actual.',
   '› *#voz on*',
-  '   Activar texto y voz global solo en privado.',
+  '   Activar solo voz global en privado.',
   '› *#grupos on/off*',
   '   Administrar acceso a stickers y menú, nunca a la IA.',
   '› *#privado on/off*',

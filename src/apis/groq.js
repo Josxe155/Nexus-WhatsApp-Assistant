@@ -21,16 +21,18 @@ function limitarEntrada(texto = '', opciones = {}) {
 export async function preguntarGroqTexto(texto, opciones = {}) {
   if (!apiKey()) throw new Error('GROQ API key no configurada en src/configuracion.js');
 
+  const model = process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-20b';
   const { data } = await axios.post(
     'https://api.groq.com/openai/v1/chat/completions',
     {
-      model: CONFIG.modelos.groqTexto,
+      model,
+      ...(model.startsWith('openai/gpt-oss-') ? {reasoning_effort:'low'} : {}),
       messages: [
         { role: 'system', content: CONFIG.promptIA },
         { role: 'user', content: limitarEntrada(texto, opciones) }
       ],
       temperature: opciones.temperature ?? 0.6,
-      max_tokens: opciones.max_tokens ?? CONFIG.ahorroTokens.maxTokensRespuesta
+      max_completion_tokens: opciones.max_tokens ?? Math.max(512, CONFIG.ahorroTokens.maxTokensRespuesta || 360)
     },
     {
       timeout: 30000,

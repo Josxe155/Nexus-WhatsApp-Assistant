@@ -3,14 +3,15 @@
 // =====================================================
 // Reglas:
 // - Texto normal: Groq primero.
-// - Documentos/archivos extraídos: Pollinations primero.
-// - Imágenes/stickers/GIF/video: Pollinations Vision, solo archivo actual.
+// - Documentos/adjuntos: Gemini, con OpenRouter y Pollinations gratuito de respaldo.
+// - Visión: Gemini analiza el archivo actual, nunca conversaciones de otros chats.
 // - OpenRouter: respaldo textual.
 // - Si las APIs principales quedan sin tokens/cuota/créditos, Nexus se apaga solo.
 // =====================================================
 
 import { CONFIG } from '../configuracion.js';
-import { preguntarPollinationsTexto, analizarImagenPollinations } from '../apis/pollinations.js';
+import { analizarGemini, analizarOpenRouterVision } from '../apis/vision.js';
+import { pollinationsTexto, pollinationsVision } from '../apis/pollinations-free.js';
 import { preguntarGroqTexto } from '../apis/groq.js';
 import { preguntarOpenRouterTexto } from '../apis/openrouter.js';
 import { estado, guardarEstado } from './estado.js';
@@ -113,7 +114,7 @@ async function marcarProveedor(nombre, disponible, error = null) {
 }
 
 function proveedoresCriticos() {
-  return ['groq', 'pollinations', 'openrouter'];
+  return ['groq', 'openrouter', 'pollinations'];
 }
 
 function todasLasApisSinTokens() {
@@ -135,13 +136,13 @@ async function apagarPorTokensSiHaceFalta() {
 
   await guardarEstado();
 
-  const mensaje = 'Groq, Pollinations y OpenRouter están sin tokens/cuota/créditos. Nexus se desactivó automáticamente.';
+  const mensaje = 'Groq, OpenRouter y Pollinations están sin tokens/cuota/créditos. Nexus se desactivó automáticamente.';
   const error = new Error(mensaje);
   error.code = ERROR_TOKENS_AGOTADOS;
   log.error(mensaje);
 
   if (!yaEstabaApagadaAutomaticamente && CONFIG.logsWhatsapp.avisarSinTokens) {
-    await enviarLogOwner('🚫 Groq, Pollinations y OpenRouter están sin tokens/cuota/créditos. Nexus AI se desactivó automáticamente.');
+    await enviarLogOwner('🚫 Groq, OpenRouter y Pollinations están sin tokens/cuota/créditos. Nexus AI se desactivó automáticamente.');
   }
 
   throw error;
@@ -167,100 +168,62 @@ async function usarProveedor(nombre, funcion) {
   }
 }
 
-// Texto normal de WhatsApp: Groq sigue siendo la IA principal; Pollinations queda como respaldo antes de OpenRouter.
+// Texto: Groq compacto; el único respaldo textual es OpenRouter gratuito.
 export async function responderTextoConIA(texto, opciones = {}) {
   try {
-    log.bot('Usando Groq para texto corto');
     const respuesta = await usarProveedor('groq', () => preguntarGroqTexto(texto, opciones));
     await guardarUltimaApi('groq-texto');
     return humanizarRespuestaIA(respuesta);
   } catch (errorGroq) {
-    if (errorGroq.code === ERROR_TOKENS_AGOTADOS) throw errorGroq;
-    log.warn(`Groq no respondió. Usando Pollinations como respaldo: ${mensajeError(errorGroq)}`);
-
     try {
-      const respuesta = await usarProveedor('pollinations', () => preguntarPollinationsTexto(texto, opciones));
-      await guardarUltimaApi('pollinations-texto');
-      return humanizarRespuestaIA(respuesta);
-    } catch (errorPollinations) {
-      if (errorPollinations.code === ERROR_TOKENS_AGOTADOS) throw errorPollinations;
-      log.warn(`Pollinations no respondió. Usando OpenRouter como respaldo: ${mensajeError(errorPollinations)}`);
-
       const respuesta = await usarProveedor('openrouter', () => preguntarOpenRouterTexto(texto, opciones));
-      await guardarUltimaApi('openrouter-respaldo');
+      await guardarUltimaApi('openrouter-texto');
+      return humanizarRespuestaIA(respuesta);
+    } catch (_) {
+      const respuesta = await usarProveedor('pollinations', () => pollinationsTexto(texto));
+      await guardarUltimaApi('pollinations-texto');
       return humanizarRespuestaIA(respuesta);
     }
   }
 }
 
-// Documentos y archivos con texto extraído: Pollinations es la IA principal.
-export async function responderArchivoConIA(textoArchivo) {
+// Gemini recibe únicamente adjuntos y documentos; OpenRouter es respaldo multimodal.
+export async function responderAdjuntoConIA(input) {
   try {
-    log.bot('Usando Pollinations para archivo/documento');
-    const respuesta = await usarProveedor('pollinations', () => preguntarPollinationsTexto(textoArchivo));
-    await guardarUltimaApi('pollinations-archivo');
+    const respuesta = await analizarGemini(input);
+    await guardarUltimaApi('gemini-'+input.tipo);
     return humanizarRespuestaIA(respuesta);
-  } catch (errorPollinations) {
-    if (errorPollinations.code === ERROR_TOKENS_AGOTADOS) throw errorPollinations;
-    log.warn(`Pollinations no respondió. Usando OpenRouter como respaldo: ${mensajeError(errorPollinations)}`);
-
-    const respuesta = await usarProveedor('openrouter', () => preguntarOpenRouterTexto(textoArchivo));
-    await guardarUltimaApi('openrouter-respaldo');
-    return humanizarRespuestaIA(respuesta);
+  } catch (_) {
+    log.warn('Gemini no pudo analizar el adjunto; intentando respaldo visual gratuito.');
+    try {
+      const respuesta = await analizarOpenRouterVision(input);
+      await guardarUltimaApi('openrouter-'+input.tipo);
+      return humanizarRespuestaIA(respuesta);
+    } catch (_) {
+      try {
+        const respuesta = await pollinationsVision(input);
+        await guardarUltimaApi('pollinations-'+input.tipo);
+        return humanizarRespuestaIA(respuesta);
+      }catch(_){
+        await guardarUltimaApi('vision-fallo-'+input.tipo);
+        return humanizarRespuestaIA(respuestaVisionNoDisponible(input.tipo));
+      }
+    }
   }
 }
-
-// Imágenes/stickers: Pollinations Vision analiza solo el archivo actual.
-export async function responderImagenConIA({ buffer, mimeType, pregunta, tipo = 'imagen' }) {
-  try {
-    log.bot(`Usando Pollinations Vision para ${tipo}`);
-    const respuesta = await usarProveedor('pollinations', () => analizarImagenPollinations({
-      buffer,
-      mimeType,
-      pregunta,
-      tipo
-    }, { temperature: CONFIG.vision?.temperature ?? 0.2 }));
-    await guardarUltimaApi(`pollinations-${tipo}`);
-    return humanizarRespuestaIA(respuesta);
-  } catch (errorPollinations) {
-    if (errorPollinations.code === ERROR_TOKENS_AGOTADOS) throw errorPollinations;
-
-    // Importante: no usamos OpenRouter textual para visión porque no recibe la imagen.
-    // Eso era lo que mezclaba Porsche, pollitos, gansos y archivos anteriores.
-    log.warn(`Pollinations Vision no pudo analizar ${tipo}; no usaré respaldo textual para evitar alucinaciones: ${mensajeError(errorPollinations)}`);
-    await guardarUltimaApi(`vision-fallo-${tipo}`);
-    return humanizarRespuestaIA(respuestaVisionNoDisponible(tipo));
-  }
+export async function responderArchivoConIA(textoArchivo, extra = {}) {
+  return responderAdjuntoConIA({tipo:'documento',pregunta:textoArchivo,...extra});
 }
-
-// Videos/GIFs entrantes: Pollinations analiza un frame representativo del archivo actual.
-export async function responderMultimediaConIA({ buffer, mimeType, pregunta, tipo = 'multimedia' }) {
-  try {
-    log.bot(`Usando Pollinations Vision para ${tipo}`);
-    const respuesta = await usarProveedor('pollinations', () => analizarImagenPollinations({
-      buffer,
-      mimeType,
-      pregunta,
-      tipo
-    }, { temperature: CONFIG.vision?.temperature ?? 0.2 }));
-    await guardarUltimaApi(`pollinations-${tipo}`);
-    return humanizarRespuestaIA(respuesta);
-  } catch (errorPollinations) {
-    if (errorPollinations.code === ERROR_TOKENS_AGOTADOS) throw errorPollinations;
-
-    log.warn(`Pollinations no pudo analizar ${tipo}; no usaré respaldo textual para evitar mezclar archivos anteriores: ${mensajeError(errorPollinations)}`);
-    await guardarUltimaApi(`vision-fallo-${tipo}`);
-    return humanizarRespuestaIA(respuestaVisionNoDisponible(tipo));
-  }
-}
+export async function responderImagenConIA(input) { return responderAdjuntoConIA(input); }
+export async function responderMultimediaConIA(input) { return responderAdjuntoConIA(input); }
 
 async function probarProveedor(nombre) {
   const texto = CONFIG.ahorroTokens.textoPrueba;
   const opcionesPrueba = { max_tokens: 8, maxOutputTokens: 8, temperature: 0 };
 
   if (nombre === 'groq') return preguntarGroqTexto(texto, opcionesPrueba);
-  if (nombre === 'pollinations') return preguntarPollinationsTexto(texto, opcionesPrueba);
   if (nombre === 'openrouter') return preguntarOpenRouterTexto(texto, opcionesPrueba);
+  if (nombre === 'pollinations') return pollinationsTexto(texto);
   throw new Error(`Proveedor desconocido: ${nombre}`);
 }
 

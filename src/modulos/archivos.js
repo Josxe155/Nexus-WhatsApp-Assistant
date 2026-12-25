@@ -1,7 +1,7 @@
 // MÓDULO DE ARCHIVOS
 // - Lee imágenes, videos, GIFs, stickers, audios, PDF, DOCX y textos.
 // - Los documentos se preparan como texto para la IA.
-// - La visión se envía a Pollinations desde el módulo de inteligencia.
+// - Gemini procesa el archivo actual; OpenRouter es respaldo gratuito.
 // - Si el usuario responde a una imagen/video/sticker/GIF citado con “describe esto”, Nexus analiza el medio citado.
 
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
@@ -46,7 +46,7 @@ function contextInfoDeMensaje(message = {}) {
 
 function obtenerMensajeCitado(message = {}) {
   const ctx = contextInfoDeMensaje(message);
-  if (!ctx?.quotedMessage) return null;
+  if (!ctx?.quotedMessage || ctx.quotedMessage.viewOnceMessage || ctx.quotedMessage.viewOnceMessageV2 || ctx.quotedMessage.viewOnceMessageV2Extension) return null;
   return {
     contextInfo: ctx,
     message: desenvolverMensaje(ctx.quotedMessage)
@@ -134,6 +134,7 @@ function construirMsgCitado(msgOriginal, citado) {
 }
 
 async function prepararVisual(sock, msgDescarga, message, tipo, texto = '', citado = false) {
+  if(message?.imageMessage?.viewOnce || message?.videoMessage?.viewOnce || message?.audioMessage?.viewOnce) return {tipo:'no_soportado',texto:'Este archivo es de visualización única; envíalo como archivo normal si deseas que lo analice.'};
   if (tipo === 'imagen') {
     const buffer = await descargarArchivo(sock, msgDescarga);
     const mimeType = message.imageMessage.mimetype || 'image/jpeg';
@@ -202,10 +203,12 @@ async function prepararDocumento(sock, msg, message, texto = '') {
   const nombre = String(doc.fileName || 'documento').replace(/[\r\n\x00-\x1f]/g, ' ').slice(0, 180);
   const mime = doc.mimetype || '';
 
+  if (mime.startsWith('image/') || mime.startsWith('video/')) return {tipo:mime.startsWith('image/')?'imagen':'video',texto,buffer,mimeType:mime};
   let contenido = '';
-  if (mime.includes('pdf') || nombre.toLowerCase().endsWith('.pdf')) {
-    const data = await pdf(buffer);
-    contenido = data.text || '';
+  const isPdf = mime.includes('pdf') || nombre.toLowerCase().endsWith('.pdf');
+  if (isPdf) {
+    try { const data = await pdf(buffer); contenido = data.text || ''; } catch (_) { /* Gemini puede leer PDF escaneado. */ }
+    return {tipo:'documento',texto: `Analiza este PDF: ${nombre}. ${texto || 'Describe su contenido.'}`,buffer,mimeType:'application/pdf',extractedText:recortar(contenido)};
   } else if (mime.includes('wordprocessingml') || nombre.toLowerCase().endsWith('.docx')) {
     const data = await mammoth.extractRawText({ buffer });
     contenido = data.value || '';
@@ -222,7 +225,12 @@ async function prepararDocumento(sock, msg, message, texto = '') {
 }
 
 export async function prepararContenidoUsuario(sock, msg) {
-  const message = desenvolverMensaje(msg.message);
+  const original = msg?.message || {};
+  const special = original.viewOnceMessage || original.viewOnceMessageV2 || original.viewOnceMessageV2Extension;
+  const message = desenvolverMensaje(original);
+  if (special || message?.imageMessage?.viewOnce || message?.videoMessage?.viewOnce || message?.audioMessage?.viewOnce) {
+    return {tipo:'no_soportado',texto:'Los medios de visualización única no se analizan. Si quieres que lo revise, envíalo como archivo normal.'};
+  }
   const tipo = tipoDeMensaje(message);
   const texto = obtenerTextoMensaje(message);
 

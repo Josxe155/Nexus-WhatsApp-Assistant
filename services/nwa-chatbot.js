@@ -38,17 +38,31 @@ function serialized(key, fn) {
   current.finally(() => { if (locks.get(key) === current) locks.delete(key); }).catch(() => {});
   return current;
 }
-async function respond(chatId, senderId, message, sock, fallbackText = '') {
+async function respond(chatId, senderId, message, sock, fallbackText = '', batchMessages) {
   if (String(chatId || '').endsWith('@g.us')) return null;
   const key = `${chatId}:${senderId}`;
   return serialized(key, async () => {
     const [ia, archivos] = await Promise.all([intelligence(), files()]);
-    const contenido = await archivos.prepararContenidoUsuario(sock, message);
-    const tipo = contenido?.tipo || 'texto';
-    if (tipo === 'no_soportado') return contenido.texto;
-    if (contenido?.demasiadoGrande) return 'El archivo supera el tamaño admitido para análisis. Envíalo comprimido o en partes; no puedo describirlo sin procesarlo.';
-    const texto = contenido?.texto || fallbackText;
-    if (!texto && !contenido?.buffer) return null;
+    const messages = batchMessages?.length ? batchMessages : [message];
+    const contents = [];
+    let bytes = 0;
+    for (const item of messages) {
+      let c;
+      try { c = await archivos.prepararContenidoUsuario(sock, item); }
+      catch (_) { c={tipo:'no_soportado',texto:'No pude abrir uno de los adjuntos enviados.'}; }
+      if (!c) continue;
+      bytes += c.buffer?.length || 0;
+      if (bytes > 24*1024*1024 && c.buffer) c = {tipo:'no_soportado',texto:'Hay demasiados datos multimedia en esta tanda. Reenvía este archivo por separado.'};
+      if (c.demasiadoGrande) c={tipo:'no_soportado',texto:'El archivo supera el tamaño admitido; envíalo comprimido o en partes.'};
+      contents.push(c);
+    }
+    const mediaTypes = new Set(['imagen','sticker','video','gif','documento','archivo']);
+    const media = contents.filter(c=>mediaTypes.has(c.tipo));
+    const normal = contents.filter(c=>!mediaTypes.has(c.tipo) && c.tipo!=='no_soportado');
+    const errors = contents.filter(c=>c.tipo==='no_soportado').map(c=>c.texto);
+    const messagesText = normal.map(c=>c.texto).filter(Boolean).join('\n');
+    const texto = [...contents.map(c=>c.texto || `[${c.tipo}]`)].filter(Boolean).join('\n') || fallbackText;
+    if (!texto && !media.length) return null;
     let history = [];
     let loadedHistory = false;
     const pending = pendingHistory.get(key) || [];
@@ -60,19 +74,27 @@ async function respond(chatId, senderId, message, sock, fallbackText = '') {
       console.warn('[NWA] Historial Firebase no disponible; usando respaldo temporal si existe.');
       history = recentHistory.get(key) || pending;
     }
-    // Incluye audios transcritos; los archivos visuales no reutilizan contenido visual previo.
-    const useContext = tipo === 'texto' || tipo === 'audio';
-    const prompt = useContext ? contextualPrompt(texto, history) : texto;
+    // Una sola respuesta por tanda; si hay varios adjuntos, se analizan todos los
+    // actuales sin reutilizar archivos anteriores, agregando los resultados en un mensaje.
     let answer;
-    if (['imagen', 'sticker'].includes(tipo) && contenido.buffer) {
-      answer = await ia.responderImagenConIA({ buffer: contenido.buffer, mimeType: contenido.mimeType, pregunta: texto || 'Analiza este archivo.', tipo });
-    } else if (['video', 'gif'].includes(tipo) && contenido.buffer) {
-      answer = await ia.responderMultimediaConIA({ buffer: contenido.buffer, mimeType: contenido.mimeType, pregunta: texto || 'Analiza este video.', tipo });
-    } else if (tipo === 'documento' || tipo === 'archivo') {
-      answer = await ia.responderArchivoConIA(texto);
-    } else {
-      answer = await ia.responderTextoConIA(prompt, useContext ? { maxInputChars: TEXT_BUDGET } : {});
+    const answers=[];
+    if (media.length) {
+      for (let i=0; i<media.length; i++) {
+        const c=media[i];
+        const pregunta=[c.texto, messagesText].filter(Boolean).join('\n') || 'Analiza este archivo.';
+        let result;
+        const extra={buffer:c.buffer,mimeType:c.mimeType,pregunta,tipo:c.tipo,extractedText:c.extractedText,animado:c.animado};
+        if(c.tipo==='documento'||c.tipo==='archivo') result=await ia.responderArchivoConIA(pregunta,extra);
+        else if(['video','gif'].includes(c.tipo)) result=await ia.responderMultimediaConIA(extra);
+        else result=await ia.responderImagenConIA(extra);
+        if(result) answers.push(media.length>1 ? `Archivo ${i+1}: ${result}` : result);
+      }
+    } else if (messagesText || (!errors.length && fallbackText)) {
+      const current=messagesText || fallbackText;
+      answers.push(await ia.responderTextoConIA(contextualPrompt(current,history), {maxInputChars:TEXT_BUDGET}));
     }
+    answers.push(...errors);
+    answer = answers.filter(Boolean).join('\n\n');
     if (answer) {
       const turn = [{ role: 'user', content: texto.slice(0, 2500) }, { role: 'assistant', content: String(answer).slice(0, 2500) }];
       const next = [...history, ...turn].slice(-HISTORY_LIMIT);

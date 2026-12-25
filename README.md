@@ -16,7 +16,7 @@
 
 - 🎨 Creación de stickers a partir de imágenes y videos.
 - 💬 Chatbot en conversaciones privadas, con memoria de hasta 32 mensajes recientes (12.000 caracteres de contexto en texto).
-- 🎙️ Modo global exclusivo: `#voz on` activa texto y voz, `#on` vuelve a solo texto y `#off` apaga la IA. Solo el propietario cambia el modo.
+- 🎙️ Modo global exclusivo: `#voz on` activa solo voz, `#on` vuelve a solo texto y `#off` apaga la IA. Solo el propietario cambia el modo.
 - 🔒 Protección de grupos: los mensajes normales y los comandos de IA quedan bloqueados.
 - ⚙️ Controles de propietario y configuración del bot.
 - 🧩 Persistencia e integración con Firebase.
@@ -31,13 +31,13 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 | `#s` / `#sticker` / `#stiker` | Crear sticker |
 | `#s+a` | Crear sticker de video con sonido |
 
-La IA no procesa mensajes ni responde en grupos, incluso para el propietario y con el modo texto + voz activo. El chatbot automático y los demás comandos no responden en grupos. Se conservan las restricciones de los grupos autorizados y los límites del bot. La atención en privado mantiene su funcionamiento. Los controles de acceso a grupos autorizados y los límites de stickers son independientes de los modos de la IA.
+La IA no procesa mensajes ni responde en grupos, incluso para el propietario y con el modo de voz activo. El chatbot automático y los demás comandos no responden en grupos. Se conservan las restricciones de los grupos autorizados y los límites del bot. La atención en privado mantiene su funcionamiento. Los controles de acceso a grupos autorizados y los límites de stickers son independientes de los modos de la IA.
 
 ## 🚀 Instalación
 
 1. Instala Node.js 24.12 o superior.
 2. Copia [config.example.js](config.example.js) a `config.js` localmente.
-3. Configura tus propias credenciales de Firebase y proveedores de IA. Las claves permanecen fuera del repositorio.
+3. Configura tus propias credenciales de Firebase, Groq, Gemini, OpenRouter y Pollinations. Usa proyectos de nivel gratuito sin facturación habilitada si deseas evitar cargos. Las claves permanecen fuera del repositorio.
 4. Ejecuta:
 
    ```bash
@@ -55,17 +55,18 @@ Utiliza `index.js` como punto de entrada. No publiques ni compartas la sesión d
 | `#on` / `#off` | Solo texto / apagar IA global (solo propietario) |
 | `#mute` / `#unmute` | Silenciar o reactivar un chat (solo propietario) |
 | `#estado` | Consultar estado |
+| `#imagen <descripción>` | Generar y enviar una imagen real en privado |
 | `#voz` / `#tts` | Consultar estado y ayuda de voz |
-| `#voz on` / `#voz off` | Texto más notas de voz / solo texto (global, solo propietario) |
+| `#voz on` / `#voz off` | Solo notas de voz / solo texto (global, solo propietario) |
 
-El último comando global sustituye al anterior. El estado persiste en Firebase; `#off` deshabilita también consultas manuales de IA, sin apagar stickers. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; el texto permanece completo aun cuando falle la síntesis. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
+El último comando global sustituye al anterior. El estado persiste en Firebase; `#off` deshabilita también consultas manuales de IA, sin apagar stickers. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; no se duplica la respuesta como texto. Si falla la síntesis, se registra el error y puede aparecer un aviso breve, no la respuesta textual. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
 
 ## 🧠 Arquitectura e integración
 
 - El punto de entrada de Node.js es `index.js`; las funciones se organizan en `plugins/`, `services/`, `utils/` y `src/`.
-- NWA 2.3 usa Groq para texto, Pollinations para visión y OpenRouter como respaldo; no depende de Gemini Vision ni del comando `#vision`.
+- Groq `openai/gpt-oss-20b` (razonamiento bajo) procesa texto; Gemini `gemini-3.5-flash-lite` analiza medios y documentos actuales. OpenRouter `openrouter/free` es el primer respaldo para texto y visión; Pollinations es el respaldo adicional y selecciona dinámicamente su catálogo oficial gratuito. No se eligen modelos de pago. La existencia de un modelo en el catálogo no garantiza cuota ni acceso con una clave específica. Ajustes privados opcionales: `GROQ_TEXT_MODEL` y `GEMINI_VISION_MODEL`.
 - `services/firebase.js` es la única inicialización de Firebase Admin. Realtime Database almacena estados y ajustes por chat; Firestore almacena hasta 32 mensajes recientes por chat/remitente. El contexto textual se limita a 12.000 caracteres, priorizando la consulta actual y las intervenciones recientes. La memoria no tiene caducidad automática.
-- Las imágenes, stickers, GIF y videos se analizan a partir del archivo actual; el video/GIF usa un fotograma representativo. Documentos PDF, DOCX y texto se extraen mediante los módulos compatibles. Los medios tienen un límite de 12 MiB y los documentos de 16 MiB.
+- Las solicitudes explícitas de imagen (por ejemplo, «genera una imagen de un gato») se envían a Pollinations únicamente con un modelo del catálogo `free=true` y una clave ya configurada; los límites y el saldo Quest aplican. Solo se anuncia éxito cuando se recibe y envía una imagen válida. Los adjuntos privados se analizan automáticamente sin caption ni comando. Gemini recibe imágenes, stickers, video y PDF; en respaldo gratuito OpenRouter recibe imágenes o una muestra de fotogramas del video (no video completo), y texto extraído de PDF/DOCX/texto. Si no hay contenido legible, se informa sin inventar. No se analizan medios de visualización única. Los medios tienen un límite de 12 MiB y los documentos de 16 MiB.
 - La sesión de Baileys y las funciones de stickers originales se conservan. El archivo de referencia de otro bot contenía unos 324 comandos con una arquitectura diferente; no se importó en bloque ni se incorporaron módulos de pago u ofuscados.
 
 ## 🔐 Seguridad y privacidad
@@ -78,7 +79,7 @@ El último comando global sustituye al anterior. El estado persiste en Firebase;
 
 ## 🧪 Pruebas y operación
 
-Ejecuta `npm test` para comprobar comandos, protección de grupos, historial y voz sin enviar mensajes reales. Después de desplegar, verifica que la consola indique Firebase inicializado y Bot Conectado, y prueba texto y voz en privado. El arranque de KataBump utiliza `node index.js`; no necesita scripts de Windows ni shell. Las pruebas automatizadas no garantizan disponibilidad externa de los proveedores.
+Los mensajes automáticos privados de un mismo chat/remitente se agrupan durante 2 segundos; una sola respuesta con 3 segundos de indicador de escritura. Los comandos explícitos y stickers no entran en el lote. El arranque comprueba catálogos y autenticación por GET sin inferencia ni texto de usuarios, y registra solo estado. Ejecuta `npm test` para comprobar modos, grupos, memoria, voz, adjuntos y agrupación sin enviar mensajes reales. Después de desplegar, verifica que la consola indique Firebase inicializado y Bot Conectado, y prueba texto y voz en privado. El arranque de KataBump utiliza `node index.js`; no necesita scripts de Windows ni shell. Las pruebas automatizadas no garantizan disponibilidad externa de los proveedores.
 
 ## 📚 Enlaces
 

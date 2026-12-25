@@ -13,9 +13,10 @@ function loadAssistant(state, ai = {}, profile = {}) {
   const module = { exports: {} };
   const compile = vm.compileFunction(fs.readFileSync(file, 'utf8'), ['require', 'module', '__dirname'], { filename: file });
   compile((id) => {
-    if (id === '../services/firebase') return state;
-    if (id === '../services/voice') return { sendVoiceReply: async () => false };
-    if (id === '../services/nwa-chatbot') return { respond: async (chat, sender, _message, _sock, prompt) => ai.askText ? ai.askText(chat, sender, prompt) : 'respuesta IA' };
+    if (id === '../services/firebase') return {...state,getChatbotMode:state.getChatbotMode || (async()=>await state.isChatbotEnabled()?'text':'off')};
+    if (id === '../services/image-generation') return { imageRequest:()=>null, sendGeneratedImage:async()=>{} };
+    if (id === '../services/voice') return { sendVoiceReply: ai.sendVoiceReply || (async () => false) };
+    if (id === '../services/nwa-chatbot') return { hasMedia: m => !!m.message?.imageMessage, respond: async (chat, sender, msg, _sock, prompt, batch) => ai.askText ? ai.askText(chat, sender, prompt, msg, batch) : 'respuesta IA' };
     if (id === '../utils/profileStatus') return { updateAssistantProfileStatus: async (_sock, enabled) => { profile.calls?.push(enabled); return true; } };
     return localRequire(id);
   }, module, path.dirname(file));
@@ -116,4 +117,23 @@ test('el propietario tampoco puede invocar el chatbot directamente en un grupo',
   await group.run(plugin);
   assert.equal(calls,0);
   assert.deepEqual(group.replies,[]);
+});
+
+test('imagen sin caption va a análisis y no devuelve instrucciones de #chat', async()=>{
+  const prompts=[];
+  const plugin=loadAssistant({isChatbotEnabled:async()=>true},{askText:async(_c,_s,p,msg)=>{prompts.push(p);assert.ok(msg.message.imageMessage);return 'imagen analizada'}});
+  const image=ctx('');
+  image.message.message={imageMessage:{mimetype:'image/jpeg'}};
+  await image.run(plugin);
+  assert.deepEqual(prompts,['']);
+  assert.deepEqual(image.replies,['imagen analizada']);
+});
+
+test('modo solo voz no duplica el texto; solo texto no genera voz', async()=>{
+  let mode='voice';const audio=[];
+  const plugin=loadAssistant({isChatbotEnabled:async()=>mode!=='off',getChatbotMode:async()=>mode},{sendVoiceReply:async(_s,_m,answer)=>{audio.push(answer);return true;}});
+  const a=ctx('#chat hola');await a.run(plugin);
+  assert.deepEqual(a.replies,[]);assert.deepEqual(audio,['respuesta IA']);
+  mode='text';const b=ctx('#chat hola');await b.run(plugin);
+  assert.deepEqual(b.replies,['respuesta IA']);assert.equal(audio.length,1);
 });
