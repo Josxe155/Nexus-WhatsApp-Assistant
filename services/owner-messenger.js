@@ -113,11 +113,15 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
     return 'No pude entregar tu recado. Intenta más tarde.';
   }
 }
-function recognizeOwnerRequest(text,message,sock){
- if(!message?.key?.fromMe||!privateJid(sock?.user?.id))return null;
+function isOwnerIdentityRequest(text){
  const t=normalize(text).replace(/^@nexus[:, ]*/,'').trim();
- if(!/^(?:#quien|[¿¡]?\s*(?:quien soy(?: yo)?|sabes quien soy|me reconoces|soy el owner|soy tu (?:dueno|propietario)|como me llamo))[?!. ]*$/.test(t))return null;
+ return /^(?:#verificarowner|[¿¡]?\s*(?:quien soy(?: yo)?|sabes quien soy|me reconoces|soy (?:el |tu )?owner|soy tu (?:dueno|propietario)|como me llamo))[?!. ]*$/.test(t);
+}
+function recognizeOwnerRequest(text,message,sock){
+ const ask=isOwnerIdentityRequest(text)||String(text||'').trim().toLowerCase()==='#quien'&&message?.key?.fromMe;
+ if(!ask)return null;
+ if(!message?.key?.fromMe||!privateJid(sock?.user?.id))return 'No te identifico como el propietario de la cuenta vinculada. Los permisos se comprueban mediante WhatsApp.';
  const p=loadProfile();
  return 'Sí, te reconozco como el propietario de la cuenta vinculada'+(p?' ('+p.name+')':'')+'. Tu identidad se verificó mediante WhatsApp, no por el texto del mensaje.';
 }
-module.exports={recognizeOwnerRequest,observeOwner,handleOwnerRequest,classify,formatActivity,selfJid,messageTimestamp};
+module.exports={isOwnerIdentityRequest,recognizeOwnerRequest,observeOwner,handleOwnerRequest,classify,formatActivity,selfJid,messageTimestamp};

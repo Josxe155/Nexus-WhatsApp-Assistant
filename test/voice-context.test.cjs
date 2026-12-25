@@ -202,3 +202,20 @@ test('URL de Google TTS usa host fijo, conserva texto e idioma y rechaza fragmen
  assert.equal(u.searchParams.get('ttsspeed'),'0.24');
  assert.throws(()=>construirUrlTTS('a'.repeat(201)),RangeError);
 });
+
+test('prueba persistente exacta de respuesta propia: no habilita otra conversación ni edición multimedia',async()=>{
+ const values=new Map();
+ const ref=name=>({transaction:async fn=>{const v=fn(values.get(name));values.set(name,v);return {committed:true};},get:async()=>{const i=name.lastIndexOf('/');return {val:()=>values.get(name.slice(0,i))?.[name.slice(i+1)]||null};}});
+ const firestore=()=>({});const admin={initializeApp:()=>({}),credential:{cert:()=>({})},database:()=>({ref}),firestore};
+ const api=stubLoad('services/firebase.js',{'firebase-admin':admin,'../config':{FIREBASE:{DATABASE_URL:'https://example.invalid',SERVICE_ACCOUNT:{project_id:'test',client_email:'test@example.invalid',private_key:'fake'}}}});
+ await api.initializeFirebase();
+ const jid='100@s.whatsapp.net',other='200@s.whatsapp.net';
+ await api.recordBotReply(jid,'own-m1','text');
+ assert.equal(await api.hasBotReplyProof(jid,'own-m1','edit'),true);
+ assert.equal(await api.hasBotReplyProof(other,'own-m1','recall'),false);
+ assert.equal(await api.hasBotReplyProof(jid,'manual-message','recall'),false);
+ await api.recordBotReply(jid,'own-m2','audio');
+ assert.equal(await api.hasBotReplyProof(jid,'own-m2','edit'),false);
+ assert.equal(await api.hasBotReplyProof(jid,'own-m2','recall'),true);
+ assert.doesNotMatch(JSON.stringify([...values]),/own-m1|100@s.whatsapp.net/);
+});

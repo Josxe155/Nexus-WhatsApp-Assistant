@@ -28,7 +28,7 @@ const { imageRequest } = require('./services/image-generation');
 const { checkProviders } = require('./services/provider-status');
 const { hasMedia: hasAssistantMedia } = require('./services/nwa-chatbot');
 const {
-  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel,
+  initializeFirebase, isChatMuted, isChatbotEnabled, getChatbotMode, setChatbotMode, setOwnerLabel, recordBotReply, hasBotReplyProof,
 } = require('./services/firebase');
 const { findLink } = require('./utils/linkMedia');
 const { rememberSoundSticker } = require('./utils/soundSticker');
@@ -167,7 +167,7 @@ function newCommandSession() {
 let activeSession = newCommandSession();
 const adminGroup=createAdminGroup({getDb:async()=>(await initializeFirebase()).rtdb,logger});
 const resolveOwnerDestination=sock=>adminGroup.destination(sock);
-const notifyOwner=(sock,event)=>baseNotifyOwner(sock,event,resolveOwnerDestination);
+const notifyOwner=(sock,event)=>baseNotifyOwner(sock,event,resolveOwnerDestination,rememberAssistantReply);
 const ownAudit=createOwnAudit({notify:notifyOwner});
 async function reminderDestination(sock,chatId){
   if(chatId.endsWith('@g.us'))return await adminGroup.authorized(sock,chatId)?chatId:null;
@@ -245,11 +245,16 @@ const assistantSentIds = new Map();
 function rememberAssistantReply(chatId,id,type='text') {
   if(!id)return;
   assistantSentIds.set(id,{chatId,type});
+  if(typeof recordBotReply==='function')void recordBotReply(chatId,id,type).catch(()=>logger.warn('[NWA] No se confirmó la prueba persistente de un envío propio.'));
   if(assistantSentIds.size>500)assistantSentIds.delete(assistantSentIds.keys().next().value);
 }
 function canRecall(jid,id,operation='recall'){
   const item=assistantSentIds.get(id);
   return !!item&&item.chatId===jid&&(operation!=='edit'||item.type==='text');
+}
+async function canRecallStored(jid,id,operation='recall'){
+  if(canRecall(jid,id,operation))return true;
+  try{return typeof hasBotReplyProof==='function'&&await hasBotReplyProof(jid,id,operation);}catch{return false;}
 }
 function isNexusQuote(message,sock,chatId) {
   const content=unwrapMessage(message?.message);
@@ -313,7 +318,7 @@ async function handleAdminGroup(message,session,body,live){
   const command=body.trim().toLowerCase();
   const registration=command==='#registro';
   const labelCommand=/^#etiqueta(?:\s|$)/i.test(body);
-  const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro'].includes(command);
+  const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#verificarowner'].includes(command);
   const action=parseAction(body);
   const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
   if(!registration&&!labelCommand&&!known&&!contact&&!action&&!isReminderRequest(body))return false;
@@ -344,7 +349,7 @@ async function handleAdminGroup(message,session,body,live){
     return true;
   }
   if(action){
-    await executeAction({action,chatId:jid,message,sock,owner:true,adminAuthorized:true,canRecall,enabled:()=>adminGroup.authorized(sock,jid),reply,registerSent:rememberAssistantReply,notifyOwner,sendAction:content=>adminGroup.send(sock,content,jid)});
+    await executeAction({action,chatId:jid,message,sock,owner:true,adminAuthorized:true,canRecall:canRecallStored,enabled:()=>adminGroup.authorized(sock,jid),reply,registerSent:rememberAssistantReply,notifyOwner,sendAction:content=>adminGroup.send(sock,content,jid)});
     return true;
   }
   if(isReminderRequest(body)){
@@ -357,6 +362,7 @@ async function handleAdminGroup(message,session,body,live){
     await reply('Modo global: '+mode+'. Solo afecta chats privados; este grupo es administrativo.');
     return true;
   }
+  if(command==='#verificarowner'){await reply('✅ Propietario verificado: mensaje emitido desde tu cuenta vinculada y grupo administrativo exclusivo.');return true;}
   if(command==='#perfil'||command==='#bio'){
     const p=await readAssistantProfileStatus(sock);
     await reply('Perfil Nexus vinculado\nNombre: '+String(sock.user?.name||'No disponible').slice(0,100)+'\nBiografía: '+(p.available?(p.status||'vacía'):'No verificable'));
@@ -392,6 +398,7 @@ async function handleMessage(message, session, live = false) {
   const isGroup = chatId.endsWith('@g.us');
   const senderId = (message.key.participant || chatId).replace(/:\d+@/, '@');
   const owner = fromMe || isOwnerMessage(message.key, senderId);
+  const assistantOwner=fromMe&&!!session.sock?.user?.id;
   let plugin = commands.get(cmd);
 
   // Única excepción: administración del grupo de una sola persona, sin IA ni memoria.
@@ -401,13 +408,16 @@ async function handleMessage(message, session, live = false) {
 
   // El modo automático es global; #mute/#unmute permiten excluir un chat concreto.
   const selfChat = [session.sock?.user?.id,session.sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@')).includes(chatId.replace(/:\d+@/, '@'));
-  if(fromMe&&selfChat&&(['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz','#tts'].includes(cmd)||isReminderRequest(body)||parseContactIntent(body)||parseAction(body))) {
+  const selfAction=parseAction(body);
+  const identityAsk=typeof isOwnerIdentityRequest==='function'&&isOwnerIdentityRequest(body);
+  if(fromMe&&selfChat&&(['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz','#tts'].includes(cmd)||isReminderRequest(body)||parseContactIntent(body)||(selfAction&&!['recall','edit','reaction'].includes(selfAction.type)))) {
     try{if(await adminGroup.configured())return;}catch{return;}
   }
   const contactConfirm=isContactConfirmation({message,text:body,sock:session.sock,chatId});
   const contactRequest=fromMe&&selfChat&&!!parseContactIntent(body);
-  let manualInvocation = !isGroup && (/^@nexus(?:\s|[,:]|$)/i.test(body)||contactConfirm||contactRequest);
-  const ownerInvocation = fromMe && !isGroup && (contactConfirm||contactRequest||(selfChat && (!!imageRequest(body)||!!parseAction(body)||!!parseWebSearch(body)||isReminderRequest(body))) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
+  const ownerManualAction=assistantOwner&&['recall','edit','reaction'].includes(selfAction?.type)&&(selfChat||isNexusQuote(message,session.sock,chatId));
+  let manualInvocation = !isGroup && (ownerManualAction||/^@nexus(?:\s|[,:]|$)/i.test(body)||contactConfirm||contactRequest||(selfChat&&assistantOwner&&identityAsk));
+  const ownerInvocation = fromMe && !isGroup && (contactConfirm||contactRequest||(selfChat&&identityAsk)||(selfChat && (!!imageRequest(body)||!!parseAction(body)||!!parseWebSearch(body)||isReminderRequest(body))) || /^@nexus(?:\s|[,:]|$)/i.test(body) || isNexusQuote(message,session.sock,chatId));
   // Encolar antes de las consultas de red, para preservar la hora real de llegada.
   if (!plugin && !body.startsWith('#') && (!fromMe || ownerInvocation)) plugin=assistantPlugin;
   if (!plugin || !firstTime(message, session.handledIds,plugin===assistantPlugin?limitId(message.key,senderId):undefined)) return;
@@ -506,7 +516,7 @@ async function handleMessage(message, session, live = false) {
   else logger.info(commandLog);
 
   try {
-    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, owner, assistantMessages, showAssistantTyping, {manualInvocation,selfChat,liveAction,reminderService,canRecall,registerSent:rememberAssistantReply,notifyOwner,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids)}));
+    const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids)}));
     if (plugin === assistantPlugin) await run();
     else await (owner ? runWithPriority(run) : run());
   } catch (e) {
@@ -809,6 +819,7 @@ printBanner().finally(async () => {
       const session=activeSession;
       if(!session?.connected||!session.sock)throw new Error('WhatsApp desconectado');
       const sent=await adminGroup.send(session.sock,{text});
+      if(sent?.key?.id&&sent.key.remoteJid)rememberAssistantReply(sent.key.remoteJid,sent.key.id,'text');
       if(!sent?.key?.id)throw new Error('Aviso sin confirmación');
     }});
     reminderService.start();

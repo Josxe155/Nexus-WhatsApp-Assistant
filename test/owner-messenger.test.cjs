@@ -76,6 +76,6 @@ test('recado prioriza nombre guardado y mantiene LID exacto; perfil se distingue
 });
 test('reconocer al owner depende de la sesión real, no de una afirmación de texto',()=>{
  const f=fixture(),sock={user:{id:'100@s.whatsapp.net'}};
- assert.equal(f.recognizeOwnerRequest('¿Quién soy?',{key:{fromMe:false}},sock),null);
+ assert.match(f.recognizeOwnerRequest('¿Quién soy?',{key:{fromMe:false}},sock),/No te identifico/);
  assert.match(f.recognizeOwnerRequest('¿Quién soy?',{key:{fromMe:true}},sock),/propietario.*Persona Ejemplo/);
 });

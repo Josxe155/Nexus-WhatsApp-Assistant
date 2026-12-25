@@ -92,3 +92,12 @@ test('variantes naturales de reacción producen el emoji nativo y aceptan este m
  assert.equal(f.sent[0].content.react.key.id,'current');assert.equal(f.replies.length,0);
  assert.equal(parseAction('quiero que reacciones a este mensaje').emoji,'👍');
 });
+
+test('retirada con verificación asíncrona solo sobre respuesta propia citada',async()=>{
+ const f=fixture(),action=parseAction('¿Puedes eliminar este mensaje?'),message=quote('bot-proof');
+ assert.equal(action.type,'recall');
+ await executeAction({...f,action,chatId:peer,message,owner:true,allow:()=>true,canRecall:async()=>false});
+ assert.equal(f.sent.length,0);
+ await executeAction({...f,action,chatId:peer,message,owner:true,allow:()=>true,canRecall:async()=>true});
+ assert.equal(f.sent[0].content.delete.id,'bot-proof');
+});

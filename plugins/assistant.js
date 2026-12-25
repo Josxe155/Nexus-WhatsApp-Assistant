@@ -15,7 +15,7 @@ const { handleOwnerRequest,recognizeOwnerRequest } = require('../services/owner-
 const { updateAssistantProfileStatus, readAssistantProfileStatus, LABELS } = require('../utils/profileStatus');
 
 const command = '#chat';
-const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio', '#diagnostico', '#privacidad', '#perfil'];
+const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio', '#diagnostico', '#privacidad', '#perfil', '#verificarowner'];
 
 function senderIdOf(message) {
   return String(message.key.participant || message.key.remoteJid || '').replace(/:\d+@/, '@');
@@ -93,6 +93,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     const h=healthSnapshot(),mode=await getChatbotMode();
     return reply('🩺 Diagnóstico Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo: '+mode+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nÚltimo heartbeat Firebase: '+(h.lastWrite?new Date(h.lastWrite).toLocaleString('es-EC',{timeZone:'America/Guayaquil'}):'sin confirmación')+(h.lastError?' (último intento falló)':''));
   }
+  if(cmd==='#verificarowner')return reply(recognizeOwnerRequest?.('#verificarowner',message,sock)||'No puedo comprobar la identidad en este momento.');
   if(cmd==='#perfil'){
     if(!owner||!selfChat)return reply('Consulta el perfil únicamente desde tu chat personal de WhatsApp.');
     const observed=await readAssistantProfileStatus(sock);

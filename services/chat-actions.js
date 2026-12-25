@@ -17,7 +17,7 @@ function parseAction(value){
    const emoji=requested?(emojis[normalize(requested)]||requested):'👍';
    return {type:'reaction',emoji,current:/\b(?:a|en)\s+este\s+mensaje\b/i.test(rest)};
  }
- if(/^(?:borra|elimina|retira)\s+(?:tu|este|ese)\s+mensaje(?:\s+para todos)?[.!]?$/i.test(n))return {type:'recall'};
+ if(/^[¿¡]?\s*(?:(?:puedes|podrias|quiero que)\s+)?(?:borra(?:r|s)?|elimina(?:r|s)?|elimine(?:s)?|retira(?:r|s)?)\s+(?:tu|este|ese|el)\s+mensaje(?:\s+para todos)?[.!?]?$/i.test(n))return {type:'recall'};
  const edit=text.match(/^(?:edita|corrige|cambia)\s+(?:tu|este|ese)\s+mensaje\s*(?::|por|a)\s*([\s\S]+)$/i);
  if(edit)return {type:'edit',text:clean(edit[1])};
  const card=text.match(/^(?:comparte|env[ií]a|manda)\s+(?:una\s+)?(?:tarjeta\s+de\s+)?contacto\s+(.+)$/i);
@@ -83,7 +83,7 @@ async function executeAction({action,chatId,message,sock,owner=false,canRecall=(
    if(!emojiOne(action.emoji)){await reply('Indica exactamente un emoji para reaccionar.');return true;}
    let key;
    if(quote?.stanzaId&&quote.quotedMessage){
-    const fromMe=own.includes(bare(quote.participant))||canRecall(chatId,quote.stanzaId);
+    const fromMe=own.includes(bare(quote.participant))||await canRecall(chatId,quote.stanzaId);
     key={remoteJid:chatId,id:quote.stanzaId,fromMe,...(adminAuthorized&&quote.participant?{participant:quote.participant}:{})};
    }else if(action.current&&message?.key?.id&&message.key.remoteJid===chatId){
     key={...message.key,remoteJid:chatId};
@@ -92,7 +92,7 @@ async function executeAction({action,chatId,message,sock,owner=false,canRecall=(
    content={react:{text:action.emoji,key}};
  }else if(action.type==='recall'||action.type==='edit'){
    if(!owner){await reply('Solo el propietario puede retirar o editar mensajes de Nexus.');return true;}
-   if(!quote?.stanzaId||!canRecall(chatId,quote.stanzaId,action.type)){await reply('Cita un mensaje de texto reciente que Nexus haya enviado en este chat. No retiro ni edito mensajes personales o ajenos.');return true;}
+   if(!quote?.stanzaId||!await canRecall(chatId,quote.stanzaId,action.type)){await reply('Cita un mensaje de texto reciente que Nexus haya enviado en este chat. No retiro ni edito mensajes personales o ajenos.');return true;}
    const key={remoteJid:chatId,id:quote.stanzaId,fromMe:true};
    if(action.type==='recall')content={delete:key};
    else{

@@ -190,6 +190,26 @@ async function setChatbotSetting(chatId, key, value) {
   await rtdb.ref(`nexus/chatbot/settings/${safeKey(chatId)}/${key}`).set(value);
 }
 
+// Identificadores técnicos de respuestas del bot, no contenido ni historial de chat.
+const PROOF_TTL=48*3600_000;
+async function recordBotReply(chatId,id,type='text'){
+  requireReady();
+  if(!/^\d+(?:-\d+)?@(?:g\.us|s\.whatsapp\.net|lid)$/.test(String(chatId||''))||typeof id!=='string'||!id||id.length>180)return;
+  const now=Date.now(),key=safeKey(id);
+  await rtdb.ref('nexus/admin/botReplyProof/'+safeKey(chatId)).transaction(old=>{
+    const rows=Object.entries(old||{}).filter(([,v])=>Number.isFinite(v?.at)&&now-v.at<PROOF_TTL);
+    const result=Object.fromEntries(rows.sort((a,b)=>a[1].at-b[1].at).slice(-99));
+    result[key]={at:now,type:type==='text'?'text':'other'};
+    return result;
+  });
+}
+async function hasBotReplyProof(chatId,id,operation='recall'){
+  requireReady();
+  if(typeof id!=='string'||!id||id.length>180)return false;
+  const snap=await rtdb.ref('nexus/admin/botReplyProof/'+safeKey(chatId)+'/'+safeKey(id)).get();
+  const row=snap.val();
+  return !!row&&Number.isFinite(row.at)&&Date.now()-row.at<PROOF_TTL&&(operation!=='edit'||row.type==='text');
+}
 async function recordOwnerActivity(timestamp) {
   requireReady();
   if (!Number.isFinite(timestamp) || timestamp <= 0) return;
@@ -217,7 +237,7 @@ async function getOwnerActivity() {
 }
 
 module.exports = {
-  recordOwnerActivity, getOwnerActivity, getOwnerLabel, setOwnerLabel, memoryAllowed, memoryToken,
+  recordOwnerActivity, getOwnerActivity, getOwnerLabel, setOwnerLabel, recordBotReply, hasBotReplyProof, memoryAllowed, memoryToken,
   initializeFirebase, isChatMuted, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
