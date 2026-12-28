@@ -27,7 +27,7 @@ function classify(message) {
   const [, tag, body] = message.match(/^\[([^\]]+)\]\s*(.*)$/) || [];
   if (tag === 'Comando' && body.startsWith('#')) {
     const [command, result, elapsed] = body.split(' | ');
-    const section = stickers.has(command) ? 'STICKERS' : /^#(?:chat|ai|voz|tts|bot)$/.test(command) ? 'NEXUS' : 'COMANDOS';
+    const section = stickers.has(command) ? 'STICKERS' : /^#(?:chat|voz|tts|bot)$/.test(command) ? 'NEXUS' : 'COMANDOS';
     const action = result === 'completado' ? 'procesado' : result || 'bloqueado por límite';
     return [section, [command, action, elapsed].filter(Boolean).join(' · ')];
   }

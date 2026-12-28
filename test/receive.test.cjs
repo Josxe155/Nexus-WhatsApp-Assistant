@@ -141,7 +141,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
     './plugins/menu': { command: '#menu', aliases: ['#comandos'], handler: menuHandler||plugin.handler },
     './plugins/assistant': {
       command: '#chat',
-      aliases: ['#ai', '#vision', '#on', '#off', '#mute', '#unmute', '#estado','#help','#ayuda'],
+      aliases: ['#vision', '#on', '#off', '#mute', '#unmute', '#estado','#help','#ayuda'],
       handler: assistantHandler || (msg => aiHandled.push(msg.key.id)),
     },
   };

@@ -20,7 +20,7 @@ const { handleOwnerRequest,recognizeOwnerRequest } = require('../services/owner-
 const { updateAssistantProfileStatus, readAssistantProfileStatus, LABELS } = require('../utils/profileStatus');
 
 const command = '#chat';
-const aliases = ['#ai', '#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#help', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio', '#diagnostico', '#privacidad', '#perfil', '#verificarowner'];
+const aliases = ['#on', '#off', '#mute', '#unmute', '#estado', '#actividad', '#recado', '#quien', '#ayuda', '#help', '#resumir', '#explicar', '#traducir', '#corregir', '#medios', '#bio', '#diagnostico', '#privacidad', '#perfil', '#verificarowner'];
 
 function senderIdOf(message) {
   return String(message.key.participant || message.key.remoteJid || '').replace(/:\d+@/, '@');
@@ -41,7 +41,7 @@ function help(owner=false) {
     '',
     '*CONVERSACIÓN Y HERRAMIENTAS*',
     '› *@Nexus <mensaje>* — Consulta puntual incluso con respuestas automáticas apagadas o silenciadas; respeta privacidad y antispam.',
-    '› *#chat <mensaje>* / *#ai <mensaje>* — Conversar con Nexus.',
+    '› *#chat <mensaje>* — Conversar con Nexus.',
     '› *#resumir* / *#explicar* — Resumir o explicar un texto.',
     '› *#traducir* / *#corregir* — Traducir o corregir un texto.',
     '› *#medios* — Consultar metadatos de medios recientes de este chat.',
@@ -159,12 +159,12 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
 
   const media = typeof hasMedia === 'function' && (hasMedia(message) || batchMessages?.some(hasMedia));
   if (cmd === '#ayuda' || cmd === '#help') return reply(help(owner));
-  if (['#chat','#ai'].includes(cmd) && (!arg || ['ayuda', 'help'].includes(lowerArg)) && !media) return reply(help(owner));
+  if (cmd === '#chat' && (!arg || ['ayuda', 'help'].includes(lowerArg)) && !media) return reply(help(owner));
 
   if (cmd === '#chat' && lowerArg === 'reset') return reply('El motor NWA gestiona su contexto; este comando ya no está disponible.');
 
   const tools = {'#resumir':'Resume este texto con sus ideas principales:', '#explicar':'Explica el siguiente tema de forma clara:', '#traducir':'Traduce según el idioma solicitado, o al español si no se especifica:', '#corregir':'Corrige ortografía y redacción sin cambiar el sentido:'};
-  let prompt = cmd === '#chat' || cmd === '#ai' ? arg : body.trim().split('\n').map(stripNexusMention).join('\n').trim();
+  let prompt = cmd === '#chat' ? arg : body.trim().split('\n').map(stripNexusMention).join('\n').trim();
   if (tools[cmd]) {
     if (!await isChatbotEnabled()) return;
     if (!arg) return reply('Escribe el contenido después de '+cmd+'.');

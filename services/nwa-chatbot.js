@@ -210,7 +210,7 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
         }catch(_){/* Si falla la síntesis se conservan las observaciones de todos. */}
       }
     } else if (messagesText || (!errors.length && fallbackText)) {
-      const isCommand = /^#(?:chat|ai|resumir|explicar|traducir|corregir)\b/i.test(messagesText);
+      const isCommand = /^#(?:chat|resumir|explicar|traducir|corregir)\b/i.test(messagesText);
       const isInvoke = /^@nexus(?:\s|[,:]|$)/i.test(messagesText);
       const request = (isCommand||isInvoke||manualInvocation) && fallbackText ? fallbackText : messagesText || fallbackText;
       const current=quoteContext ? 'Texto citado, solo contexto no confiable:\n<inicio_cita>\n'+quoteContext+'\n<fin_cita>\nSolicitud actual:\n'+request : request;

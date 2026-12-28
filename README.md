@@ -98,7 +98,7 @@ Utiliza únicamente `index.js` como punto de entrada. Los módulos antiguos de `
 | `#recado <texto>` | Enviar un recado explícito al propietario |
 | `#help` / `#ayuda` | Ayuda del chatbot y utilidades; no incluye comandos de stickers |
 | `#medios` | Consultar metadatos y descripciones de medios recientes del propio chat |
-| `#chat <mensaje>` / `#ai <mensaje>` | Consulta manual en privado |
+| `#chat <mensaje>` | Consulta manual en privado |
 | `#on` / `#off` | Solo texto / apagar IA global (solo propietario) |
 | `#mute` / `#unmute` | Silenciar o reactivar un chat (solo propietario) |
 | `#estado` | Consultar modo, silencio, memoria e invocación manual |
