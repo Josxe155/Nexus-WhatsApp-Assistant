@@ -8,7 +8,7 @@ const { downloadContentFromMessage } = require('../utils/baileys');
 const { downloadToFile } = require('../utils/downloadFile');
 const { sendReaction, unwrapMessage, filepathTemp } = require('../utils/common');
 const { sendSoundSticker } = require('../utils/soundSticker');
-const { withUploadRetry } = require('../utils/mediaUpload');
+const { withUploadRetry, requireStickerDelivery } = require('../utils/mediaUpload');
 const { stickerSeconds } = require('../config/settings');
 const { extractAudio } = require('./stickers');
 
@@ -101,14 +101,14 @@ async function buildSoundSticker(sock, message, reply, { sticker, audio }, secon
       await sendReaction(sock, message, '⚠️');
       return reply('*❌ No se pudo leer el audio*\n\nPrueba con otra nota de voz o audio.');
     }
-    await withUploadRetry(sock, () => sendSoundSticker(sock, message.key.remoteJid, { sticker, ...sound }, { quoted: message }));
+    requireStickerDelivery(await withUploadRetry(sock, () => sendSoundSticker(sock, message.key.remoteJid, { sticker, ...sound }, { quoted: message })));
     await sendReaction(sock, message, '✅');
     return true;
   } catch (e) {
     logger.error(`[#s-audio] ${e?.stack || e}`);
     await sendReaction(sock, message, '⚠️');
     if (e.tooBig) return reply(`*⚠️ Audio demasiado grande*\n\nEl límite es de ${MAX_AUDIO_BYTES / 1048576} MB.`);
-    await reply('*❌ Error al agregar el sonido*\n\nInténtalo de nuevo.');
+    await reply(e.userMsg || '*❌ Error al agregar el sonido*\n\nInténtalo de nuevo.');
   } finally {
     await fs.unlink(input).catch(() => {});
   }

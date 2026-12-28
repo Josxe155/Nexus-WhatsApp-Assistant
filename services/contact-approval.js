@@ -151,7 +151,7 @@ async function handleContactApproval({message,text,sock,chatId,owner,reply,regis
 }
 function ownNumberEquals(sock,jid){return [sock?.user?.id,sock?.user?.lid].filter(Boolean).map(bare).includes(jid);}
 
-async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDestination,registerSent=()=>{},reply,enabled=async()=>true,now=Date.now()}){
+async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDestination,sendOwnerNotice=(s,content,jid)=>s.sendMessage(jid,content),registerSent=()=>{},reply,enabled=async()=>true,now=Date.now()}){
  if(!['contact-request','contact-request-followup'].includes(action?.type))return false;
  if(!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(bare(chatId))||message?.key?.fromMe||isSelf(sock,chatId))return false;
  if(action.type==='contact-request-followup'){
@@ -172,7 +172,7 @@ async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDe
  peerRecent.set(chatId,now);if(peerRecent.size>256)peerRecent.delete(peerRecent.keys().next().value);peerGlobal.push(now);
  const number=numberFor(name,aliases().contactos).number;
  try{
-   const sent=await sock.sendMessage(dest,{text:'🔐 *Solicitud de contacto*\nSolicitante: '+chatId+'\nContacto solicitado: '+name+'\nMotivo: '+(reason||'No indicado')+'\n'+(number?'Tarjeta propuesta: +'+number+'\nResponde OK citando este mensaje para autorizar.':'No tengo un número previamente autorizado. Cita este mensaje y responde OK +código de país y número, o un número local de Ecuador, para proporcionar y autorizar ese contacto.')+'\nResponde NO para rechazar. Autoriza solo si tienes permiso de compartir ese número. Caduca en cinco minutos.'});
+   const sent=await sendOwnerNotice(sock,{text:'🔐 *Solicitud de contacto*\nSolicitante: '+chatId+'\nContacto solicitado: '+name+'\nMotivo: '+(reason||'No indicado')+'\n'+(number?'Tarjeta propuesta: +'+number+'\nResponde OK citando este mensaje para autorizar.':'No tengo un número previamente autorizado. Cita este mensaje y responde OK +código de país y número, o un número local de Ecuador, para proporcionar y autorizar ese contacto.')+'\nResponde NO para rechazar. Autoriza solo si tienes permiso de compartir ese número. Caduca en cinco minutos.'},dest);
    if(!sent?.key?.id)throw Error('No confirmado');
    peerPending.set(sent.key.id,{group:dest,requester:chatId,name,number,expiresAt:now+5*60_000});
    registerSent(dest,sent.key.id,'text');
@@ -180,7 +180,7 @@ async function requestContactFromPeer({action,chatId,message,sock,resolveOwnerDe
  }catch{await reply('No pude confirmar la solicitud al propietario. No la repetiré automáticamente.');}
  return true;
 }
-async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDestination,registerSent=()=>{},reply,canRecall=()=>false,enabled=async()=>true,now=Date.now()}){
+async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDestination,sendOwnerNotice=(s,content,jid)=>s.sendMessage(jid,content),registerSent=()=>{},reply,canRecall=()=>false,enabled=async()=>true,now=Date.now()}){
  const correction=countryCorrection(text,message);
  if(!correction||message?.key?.fromMe||!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(bare(chatId)))return false;
  if(!correction.country){await reply('Indica el país del número de la tarjeta citada.');return true;}
@@ -200,7 +200,7 @@ async function handleCountryCorrection({message,text,chatId,sock,resolveOwnerDes
  if(peerGlobal.length>=6||peerPending.size>=20||now-(peerRecent.get(rateKey)||0)<600000){await reply('Ya hay una corrección reciente. Espera la decisión del propietario.');return true;}
  peerRecent.set(rateKey,now);if(peerRecent.size>256)peerRecent.delete(peerRecent.keys().next().value);peerGlobal.push(now);
  try{
-  const sent=await sock.sendMessage(group,{text:'🔐 *Corrección de tarjeta de contacto*\nSolicitante: '+chatId+'\nContacto: '+correction.name+'\nPaís del número solicitado: '+label+' ('+prefix+')\nCita este aviso con OK y el número correcto para ese país (o NO). Solo autoriza si tienes permiso para compartirlo. Se enviará una tarjeta nueva y se intentará retirar la anterior de Nexus. Caduca en cinco minutos.'});
+  const sent=await sendOwnerNotice(sock,{text:'🔐 *Corrección de tarjeta de contacto*\nSolicitante: '+chatId+'\nContacto: '+correction.name+'\nPaís del número solicitado: '+label+' ('+prefix+')\nCita este aviso con OK y el número correcto para ese país (o NO). Solo autoriza si tienes permiso para compartirlo. Se enviará una tarjeta nueva y se intentará retirar la anterior de Nexus. Caduca en cinco minutos.'},group);
   if(!sent?.key?.id)throw Error('No confirmado');
   peerPending.set(sent.key.id,{group,requester:chatId,name:correction.name,country:correction.country,oldCardId:correction.id,expiresAt:now+300000});
   registerSent(group,sent.key.id,'text');

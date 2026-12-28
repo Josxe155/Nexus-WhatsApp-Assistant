@@ -1,6 +1,5 @@
 'use strict';
 
-const { sendReaction } = require('../utils/common');
 const { activationWithMuted, muteContact } = require('../services/muted-contacts');
 const logger = require('../utils/logger');
 const { classifyOwnerStats, formatOwnerStats } = require('../services/owner-conversations');
@@ -53,6 +52,7 @@ module.exports = function createAdministration({
     if(!plugin?.ownerOnly&&!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!calls&&!messagesMode&&!isReminderRequest(body))return false;
     if(!firstTime(message,session.handledIds))return true;
     // Reservar en el orden de llegada antes de consultar metadatos de red.
+    const react = text => adminGroup.send(sock, { react: { text, key: message.key } }, jid).catch(() => {});
     const operation=session.adminQueue.catch(()=>{}).then(async()=>{
     if(session!==state.session||!session.connected)return true;
     if(registration){
@@ -63,7 +63,7 @@ module.exports = function createAdministration({
     }
     if(!await adminGroup.authorized(sock,jid))return true;
     const reply=async (text, {failed=false}={})=>{
-      if (failed && command.startsWith('#')) await sendReaction(sock, message, '⚠️');
+      if (failed && command.startsWith('#')) await react('⚠️');
       const sent=await adminGroup.send(sock,{text:formatWhatsAppText(cleanOutput('*Nexus* '+text))},jid,{quoted:message});
       rememberAssistantReply(jid,sent.key.id,'text');return sent;
     };
@@ -113,7 +113,7 @@ module.exports = function createAdministration({
       const target = choice ? (choice === 'on' ? 'voice' : 'voice-off') : command.slice(1);
       const mode = await setChatbotMode(target);
       await updateAssistantProfileStatus(sock,mode!=='off',logger,true);
-      await sendReaction(sock, message, '✅');
+      await react('✅');
       if (command === '#on') {
         try {
           await reply(await activationWithMuted(mode, getMutedChatEntries, session.contactNames));
@@ -138,7 +138,7 @@ module.exports = function createAdministration({
     return true;
     }).catch(async error => {
       logger.error('[NWA] Falló un comando del registro administrativo.', error);
-      if (session === state.session && session.connected && command.startsWith('#')) await sendReaction(sock, message, globalControl ? '❌' : '⚠️');
+      if (session === state.session && session.connected && command.startsWith('#')) await react(globalControl ? '❌' : '⚠️');
       return true;
     });
     session.adminQueue=operation;

@@ -280,10 +280,40 @@ test('#s+a extrae el audio de videos enviados y citados en WhatsApp', async t =>
   ]) {
     const sent = [], replies = [];
     await plugin.handler({ key: {remoteJid:'chat'}, message },
-      { sendMessage: async (_,payload) => { sent.push(payload); } }, text=>replies.push(text));
+      { sendMessage: async (_,payload) => { sent.push(payload); return {key:{id:'sent'}}; } }, text=>replies.push(text));
     assert.deepEqual(replies, []);
     const payload = sent.find(m=>m.sticker);
     assert.ok(payload?.sticker.includes(Buffer.from('ANIM')));
     assert.ok(payload.sound?.includes(Buffer.from('OpusHead')));
   }
+});
+
+test('un envío verificado vuelve a comprobar el permiso en el reintento', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const { installSendLimiter, sendVerifiedMessage } = loadSendLimiter();
+  let authorized = true;
+  let checks = 0;
+  let attempts = 0;
+  const sock = {
+    async sendMessage() {
+      attempts++;
+      throw overlimit();
+    },
+    async relayMessage() {},
+  };
+  installSendLimiter(sock);
+  const result = sendVerifiedMessage(sock, '123@g.us', { text: 'aviso' }, {}, async current => {
+    assert.equal(current, sock);
+    checks++;
+    if (!authorized) throw new Error('Destino ya no autorizado');
+  });
+  const rejected = assert.rejects(result, /Destino ya no autorizado/);
+  await advance(t, 3000);
+  assert.equal(attempts, 1);
+  authorized = false;
+  await advance(t, 3 * 60 * 1000);
+  await advance(t, 3000);
+  await rejected;
+  assert.equal(checks, 2);
+  assert.equal(attempts, 1);
 });

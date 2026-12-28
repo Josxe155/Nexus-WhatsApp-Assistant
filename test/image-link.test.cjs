@@ -29,7 +29,7 @@ test('#s completo entrega un WebP de 512 px con bordes transparentes y metadatos
   assert.equal(await missingToolMsg(url),null);
   const sent=[], replies=[];
   await stickers.handler({key:{remoteJid:'123@lid',id:'test'},message:{conversation:body}},
-    {sendMessage:async (_,payload)=>sent.push(payload)}, text=>replies.push(text));
+    {sendMessage:async (_,payload)=>{sent.push(payload);return {key:{id:'sent'}};}}, text=>replies.push(text));
   assert.deepEqual(replies,[]);
   const sticker = sent.find(p=>p.sticker).sticker;
   const meta = await sharp(sticker).metadata();
@@ -66,3 +66,15 @@ for (const [name, data, status] of [
     await assert.rejects(downloadLink(url),/Imagen no disponible/);
   });
 }
+
+test('el sticker sin confirmación no recibe visto ni se contabiliza como entregado', async t => {
+  mockImage(t, await sample().png().toBuffer());
+  const sent = [], replies = [];
+  const sock = { sendMessage: async (_jid, content) => { sent.push(content); return undefined; } };
+  const result = await stickers.handler({ key: { remoteJid: '123@lid', id: 'pending' }, message: { conversation: '#s ' + url } },
+    sock, text => replies.push(text));
+  assert.notEqual(result, true);
+  assert.equal(sent.some(item => item.react?.text === '✅'), false);
+  assert.equal(sent.at(-1).react.text, '⚠️');
+  assert.match(replies[0], /Envío sin confirmar/);
+});

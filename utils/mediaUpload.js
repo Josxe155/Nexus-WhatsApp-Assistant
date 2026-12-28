@@ -60,4 +60,13 @@ async function withUploadRetry(sock, send) {
   }
 }
 
-module.exports = { logUploadErrors, withUploadRetry, isUploadFailure, uploadAgent };
+function requireStickerDelivery(sent) {
+  if (!sent?.key?.id) {
+    throw Object.assign(new Error('Envío de sticker sin confirmación'), {
+      userMsg: '*⚠️ Envío sin confirmar*\n\nWhatsApp no confirmó la entrega del sticker.',
+    });
+  }
+  return sent;
+}
+
+module.exports = { logUploadErrors, withUploadRetry, requireStickerDelivery, isUploadFailure, uploadAgent };

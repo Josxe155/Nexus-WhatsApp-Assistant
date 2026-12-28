@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, nexusPrivate = true, immediateSends = false, expectedErrors = [], mutedEntries = [], stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
+async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, nexusPrivate = true, immediateSends = false, expectedErrors = [], mutedEntries = [], stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, firebaseUnavailable=false, spamObserver=null, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -107,7 +107,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
     './utils/tempCleaner': { startTempCleaner: noop },
     './services/owner-messenger': { observeOwner: async () => {} },
     './services/owner-conversations': require('../services/owner-conversations'),
-    './services/spam-protection': require('../services/spam-protection'),
+    './services/spam-protection': spamObserver ? {createSpamProtection:()=>({observe:spamObserver})} : require('../services/spam-protection'),
     './services/invocation': require('../services/invocation'),
     './services/tolerance': require('../services/tolerance'),
     './services/call-policy': callPolicyFixture?{...require('../services/call-policy'),createCallPolicy:()=>callPolicyFixture,isExemptContact:callPolicyFixture.isExemptContact||(()=>false)}:require('../services/call-policy'),
@@ -119,17 +119,18 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
     './services/contact-approval': {parseContactIntent:()=>null,isContactConfirmation:()=>false},
     './services/web-search': {parseWebSearch:()=>null},
     './services/reminders': {isReminderRequest:()=>false,createReminderService:()=>({start(){},handle:async()=>null})},
-    './services/health': {updateConnection:()=>{},startHeartbeat:()=>{}},
+    './services/health': {updateConnection:()=>{},startHeartbeat:({getDb})=>{if(firebaseUnavailable) void getDb().catch(noop);}},
     './services/own-message-audit': {cleanOutput:t=>t,formatWhatsAppText:t=>t,notifyOwner:async()=>{},createOwnAudit:()=>async()=>{}},
 
     './services/nwa-chatbot': { hasMedia: m => !!m.message?.stickerMessage },
     './services/provider-status': { checkProviders: async () => {} },
     './services/firebase': {
-      initializeFirebase: async () => ({rtdb:{},firestore:{}}),
+      initializeFirebase: async () => {if(firebaseUnavailable) throw Error('Firebase no disponible');return {rtdb:{},firestore:{}};},
       isChatMuted: async () => muted,
       isManualInvocationPaused:async()=>manualPaused,
       isChatbotEnabled: async () => chatbotEnabled,
       getMutedChatEntries:async()=>mutedEntries,
+      pauseSpamChats:async()=>false,
       getChatbotMode:async()=>currentMode,
       setChatbotMode:async value=>{controlEvents.push(value);if(value==='on')return currentMode==='off'?(currentMode='text'):currentMode;currentMode=value==='voice-off'?(currentMode==='off'?'off':'text'):value;return currentMode;},
       setChatMuted:async (jid,value)=>{controlEvents.push([jid,value]);return true;},
@@ -860,4 +861,19 @@ test('la lista de #on se entrega al registro del dueño desde otro privado', asy
   assert.match(bot.sent[0].content.text, /Último modo activo: 🎙️ \*Voz\*/);
   assert.match(bot.sent[0].content.text, /Ana \(\+593900000001\)/);
   assert.doesNotMatch(bot.sent[0].content.text, /@lid/);
+});
+
+test('stickers arrancan con Firebase indisponible y quedan fuera del antispam de Nexus', async () => {
+  const observed = [];
+  const bot = await startBot(() => true, {
+    firebaseUnavailable: true,
+    spamObserver: (_message, {body}) => { observed.push(body); },
+  });
+  await bot.deliver('notify', message('sticker-sin-firebase'));
+  assert.deepEqual(bot.handled.map(key => key.id), ['sticker-sin-firebase']);
+  assert.deepEqual(observed, []);
+  const chat = message('chat-normal');
+  chat.message = {conversation: 'hola'};
+  await bot.deliver('notify', chat);
+  assert.deepEqual(observed, ['hola']);
 });

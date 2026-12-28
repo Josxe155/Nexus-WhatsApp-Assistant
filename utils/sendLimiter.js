@@ -13,6 +13,7 @@ const STRIKE_RESET_MS = 30 * 60 * 1000;
 const MAX_RETRIES = 3;
 const sendMethods = new WeakMap();
 const connectionRunners = new WeakMap();
+const verifyBeforeSend = Symbol('verifyBeforeSend');
 
 const lanes = global.__sendLimiter || (global.__sendLimiter = {
   sticker: { queue: [], running: false, lastAt: 0, sent: [], gap: STICKER_GAP_MS, perMin: STICKER_PER_MIN },
@@ -47,7 +48,7 @@ async function pump(lane) {
         const started = await job.withConnectedSocket(sock => {
           lane.lastAt = Date.now();
           if (lane.perMin) lane.sent.push(lane.lastAt);
-          Promise.resolve(job.fn(sendMethods.get(sock))).then(job.resolve, err => retryOrFail(lane, job, err));
+          Promise.resolve(job.fn(sendMethods.get(sock), sock)).then(job.resolve, err => retryOrFail(lane, job, err));
           return true;
         });
         if (!started) job.resolve();
@@ -122,8 +123,15 @@ function installSendLimiter(sock, withConnectedSocket = run => run(sock)) {
     relayMessage: sock.relayMessage.bind(sock),
   });
   connectionRunners.set(sock, withConnectedSocket);
-  sock.sendMessage = (jid, content, options) =>
-    schedule(kindOfContent(content), withConnectedSocket, methods => methods.sendMessage(jid, content, options));
+  sock.sendMessage = (jid, content, options) => {
+    const verify = options?.[verifyBeforeSend];
+    if (!verify) return schedule(kindOfContent(content), withConnectedSocket, methods => methods.sendMessage(jid, content, options));
+    const { [verifyBeforeSend]: _, ...nativeOptions } = options;
+    return schedule(kindOfContent(content), withConnectedSocket, async (methods, currentSock) => {
+      await verify(currentSock);
+      return methods.sendMessage(jid, content, nativeOptions);
+    });
+  };
 
   sock.relayMessage = (jid, message, options) =>
     schedule(kindOfMessage(message), withConnectedSocket, methods => methods.relayMessage(jid, message, options));
@@ -140,4 +148,13 @@ function sendAssistantMessage(sock, jid, content, options) {
   return schedule('assistant', runner, (nativeMethods) => nativeMethods.sendMessage(jid, content, options));
 }
 
-module.exports = { installSendLimiter, sendAssistantMessage };
+// Comprueba la autorización después de esperar en cola, incluso en cada reintento.
+async function sendVerifiedMessage(sock, jid, content, options, verify) {
+  if (!connectionRunners.has(sock)) {
+    await verify(sock);
+    return sock.sendMessage(jid, content, options);
+  }
+  return sock.sendMessage(jid, content, { ...options, [verifyBeforeSend]: verify });
+}
+
+module.exports = { installSendLimiter, sendAssistantMessage, sendVerifiedMessage };

@@ -76,7 +76,7 @@ test('#s con enlace de TikTok adjunta audio Opus al sticker animado', async t =>
   ]);
   fakeDownload(t, [video], 0);
   const sent = [], replies = [];
-  const sock = { sendMessage: async (_, content) => { sent.push(content); } };
+  const sock = { sendMessage: async (_, content) => { sent.push(content); return {key:{id:'sent'}}; } };
   await plugin.handler({key:{remoteJid:'123@lid',id:'sample'},message:{conversation:'#s '+short}},
     sock, text => replies.push(text));
   assert.deepEqual(replies, []);

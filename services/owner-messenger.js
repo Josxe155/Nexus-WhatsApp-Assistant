@@ -79,7 +79,7 @@ function classify(text,profile,waiting){
  }
  return decision;
 }
-async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},resolveOwnerDestination=null,allowRelay=true,lookupSavedName=()=>null,now=Date.now()}) {
+async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=async()=>true,onSent=()=>{},resolveOwnerDestination=null,sendOwnerNotice=(s,content,jid)=>s.sendMessage(jid,content),allowRelay=true,lookupSavedName=()=>null,now=Date.now()}) {
   const profile=loadProfile();
   if(!profile||!privateJid(chatId))return null;
   const self=selfJid(sock);
@@ -129,7 +129,7 @@ async function handleOwnerRequest({chatId,senderId,message,sock,text,enabled=asy
     if(!dest)throw new Error('Registro administrativo no verificado');
     if(!await enabled())throw new Error('Recados pausados');
     attempted=true;
-    const result=await sock.sendMessage(dest,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'});
+    const result=await sendOwnerNotice(sock,{text:'📩 *Recado para ti*\nDe: '+who+'\n\n'+value+'\n\n— Nexus'},dest);
     if(!result?.key?.id)throw new Error('Envío no confirmado');
     onSent(dest,result.key.id,'text');
     pending.delete(key);

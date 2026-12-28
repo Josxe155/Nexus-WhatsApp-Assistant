@@ -2,6 +2,7 @@ const { downloadContentFromMessage } = require('../utils/baileys');
 const webpmux = require('node-webpmux');
 const { getMessageContent, unwrapMessage } = require('../utils/common');
 const logger = require('../utils/logger');
+const { requireStickerDelivery } = require('../utils/mediaUpload');
 const { sendSoundSticker, findSoundStickerAudio } = require('../utils/soundSticker');
 const zlib = require('zlib');
 
@@ -231,7 +232,7 @@ const handler = async (message, sock, reply) => {
       const audio = await downloadAudio(audioMsg);
       if (audio) {
         try {
-          await sendSoundSticker(sock, chat, { sticker: resultBuf, audio }, { quoted: message });
+          requireStickerDelivery(await sendSoundSticker(sock, chat, { sticker: resultBuf, audio }, { quoted: message }));
           return true;
         } catch (e) {
           // Baileys rechaza audios de más de 1 MB o 30 s, en ese caso se envía sin sonido
@@ -241,17 +242,18 @@ const handler = async (message, sock, reply) => {
       }
     }
 
-    await sock.sendMessage(chat, {
+    const sent = await sock.sendMessage(chat, {
       sticker:     resultBuf,
       mimetype:    sendMimetype,
       isAnimated,
       height,
       width,
     }, { quoted: message });
+    requireStickerDelivery(sent);
     return true;
   } catch (e) {
     logger.error(`[s-name] ${e.stack || e.message}`);
-    reply('*❌ Error al personalizar*\n\nNo se pudo cambiar el nombre del sticker.', { failed: true });
+    await reply(e.userMsg || '*❌ Error al personalizar*\n\nNo se pudo cambiar el nombre del sticker.', { failed: true });
   }
 };
 

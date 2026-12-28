@@ -27,11 +27,11 @@ function formatWhatsAppText(value){
  }).join('').trim();
 }
 function preview(value){return cleanOutput(value).slice(0,300)||'(contenido protegido o vacío)';}
-async function notifyOwner(sock,{action,reason,id,text},resolveOwnerDestination=null,registerSent=()=>{}){
+async function notifyOwner(sock,{action,reason,id,text},resolveOwnerDestination=null,registerSent=()=>{},sendOwnerNotice=(s,content,jid)=>s.sendMessage(jid,content)){
  const jid=resolveOwnerDestination?await resolveOwnerDestination(sock):bare(sock?.user?.id);
  if(!jid||(!resolveOwnerDestination&&!privateJid(jid)))return false;
  try{
-   const sent=await sock.sendMessage(jid,{text:'🛡️ *Registro de Nexus*\nAcción solicitada: '+action+'\nMotivo: '+reason+'\nMensaje: '+String(id||'').slice(0,100)+'\nVista previa: '+preview(text)});
+   const sent=await sendOwnerNotice(sock,{text:'🛡️ *Registro de Nexus*\nAcción solicitada: '+action+'\nMotivo: '+reason+'\nMensaje: '+String(id||'').slice(0,100)+'\nVista previa: '+preview(text)},jid);
    if(sent?.key?.id)registerSent(jid,sent.key.id,'text');
    return !!sent?.key?.id;
  }catch{return false;}

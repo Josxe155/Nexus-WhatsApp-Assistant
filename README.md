@@ -65,12 +65,14 @@ Nexus agrupa ráfagas de mensajes privados por chat. Los adaptadores de texto y 
 
 ## Registro administrativo
 
-Desde la cuenta vinculada, envía `#registro` en un grupo del que seas el **único integrante**. Nexus comprueba la composición del grupo y verifica el destino antes de enviar avisos. En ese registro puedes consultar `#diagnostico`, `#estado`, el perfil del bot y las estadísticas privadas con `#conversaciones`. Los avisos de salud y los recados destinados al propietario también llegan allí.
+Desde la cuenta vinculada, envía `#registro` en un grupo del que seas el **único integrante**. Nexus fija el ID de ese grupo como registro único. Cambiar el nombre del grupo no altera el vínculo y otro grupo no puede tomar su lugar con `#registro`. Antes de ejecutar cada envío y cada reintento, Nexus confirma el ID y comprueba que la cuenta vinculada sigue siendo el único integrante. Si no puede verificarlo, bloquea el aviso sin redirigirlo a otro grupo. En ese registro puedes consultar `#diagnostico`, `#estado`, el perfil del bot y las estadísticas privadas con `#conversaciones`. Los avisos de salud y los recados destinados al propietario también llegan allí.
 
 - **Recordatorios.** «Recuérdame revisar los stickers en 10 minutos». Se respetan el destino, los permisos del chat y el horario de Ecuador continental.
 - **Acciones explícitas.** Puedes pedir encuestas, reaccionar a un mensaje citado y editar o retirar mensajes verificables del propio bot según los permisos y límites de WhatsApp.
 - **Contactos.** Compartir una tarjeta requiere confirmación del propietario sobre el aviso citado. Las solicitudes pendientes caducan.
 - **Llamadas.** `#llamadas` consulta el estado. `#juego on` y `#juego off` controlan el rechazo automático de llamadas elegibles. La política de llamadas es independiente del modo de conversación.
+
+Para fijar también el destino desde el hosting, puedes asignar el **ID exacto del grupo** a la variable privada `ADMIN_GROUP_JID`. Si ya hay un grupo vinculado, los IDs deben coincidir. El bot conserva el vínculo del registro anterior al actualizar.
 
 ## Instalación autorizada
 
@@ -88,7 +90,7 @@ Los pasos de operación se destinan al titular y a quienes tengan permiso para u
 
 4. Vincula la cuenta de WhatsApp desde el dispositivo. Conserva `baileys_auth_info/` y los ajustes en almacenamiento privado persistente. Ejecuta una sola instancia por sesión.
 
-El punto de entrada de producción es [`index.js`](index.js). En KataBump se puede iniciar con `npm start`. Para Docker, usa un **contexto limpio que contenga solo los archivos versionados** y monta la configuración y la sesión al ejecutar el contenedor. El [Dockerfile](Dockerfile) instala las herramientas multimedia. Si usas ejecutables instalados por separado, consulta `FFMPEG_PATH`, `FFPROBE_PATH`, `YT_DLP_PATH` e `INSTALOADER_PATH`.
+El punto de entrada de producción es [`index.js`](index.js). En KataBump se puede iniciar con `npm start`. Para Docker, usa un **contexto limpio que contenga solo los archivos versionados** y monta la configuración y la sesión al ejecutar el contenedor. El [Dockerfile](Dockerfile) instala las herramientas multimedia. WhatsApp y los stickers pueden iniciar si Firebase está caído. Los controles, la memoria y los avisos que dependen de Firebase esperan a que esté disponible. Si usas ejecutables instalados por separado, consulta `FFMPEG_PATH`, `FFPROBE_PATH`, `YT_DLP_PATH` e `INSTALOADER_PATH`.
 
 ## Consola y diagnóstico
 

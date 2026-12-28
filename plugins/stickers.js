@@ -11,7 +11,7 @@ const { getSetting, STICKER_SECONDS, stickerSeconds } = require('../config/setti
 const { downloadToFile } = require('../utils/downloadFile');
 const { sendReaction, getMessageContent, unwrapMessage, filepathTemp } = require('../utils/common');
 const { sendSoundSticker } = require('../utils/soundSticker');
-const { withUploadRetry } = require('../utils/mediaUpload');
+const { withUploadRetry, requireStickerDelivery } = require('../utils/mediaUpload');
 const {
   FfmpegBusyError, hasPriority, withQueueNotice, execFfmpeg, systemKillError,
 } = require('../utils/ffmpegQueue');
@@ -406,6 +406,10 @@ function getErrorMessage(error) {
   return '*❌ Error al crear el sticker*\n\nOcurrió un error durante el procesamiento.';
 }
 
+async function sendConfirmedSticker(sock, send) {
+  return requireStickerDelivery(await withUploadRetry(sock, send));
+}
+
 async function makeAndSendSticker({
   sock, message, reply, input, isVideo, overlayText, withSound, creatorName, seconds, preFilter, maxSeconds,
 }) {
@@ -424,15 +428,13 @@ async function makeAndSendSticker({
   const sticker = await addExifMetadata(webpBuffer, creatorName);
 
   if (sound) {
-    await withUploadRetry(sock, () => sendSoundSticker(sock, jid, { sticker, ...sound }, { quoted: message }));
+    await sendConfirmedSticker(sock, () => sendSoundSticker(sock, jid, { sticker, ...sound }, { quoted: message }));
     return sendReaction(sock, message, '✅');
   }
   if (withSound) await reply('*ⓘ Video sin audio*\n\nNo pude extraer una pista de audio utilizable. Enviaré el sticker sin sonido.');
 
-  await Promise.all([
-    withUploadRetry(sock, () => sock.sendMessage(jid, { sticker, secureMetaServiceLabel: true }, { quoted: message })),
-    sendReaction(sock, message, '✅'),
-  ]);
+  await sendConfirmedSticker(sock, () => sock.sendMessage(jid, { sticker, secureMetaServiceLabel: true }, { quoted: message }));
+  await sendReaction(sock, message, '✅');
 }
 
 /** #s <link> [completo] ["texto"]: baja el video del link y lo vuelve sticker centrado. */
@@ -457,7 +459,7 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, creator
     if (downloaded.webp) {
       if (!overlayText) {
         const sticker = await addExifMetadata(downloaded.webp, creatorName);
-        await withUploadRetry(sock, () => sock.sendMessage(message.key.remoteJid,
+        await sendConfirmedSticker(sock, () => sock.sendMessage(message.key.remoteJid,
           { sticker, secureMetaServiceLabel: true }, { quoted: message }));
         await sendReaction(sock, message, '✅');
         return true;

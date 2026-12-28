@@ -38,7 +38,8 @@ const adminGroup=createAdminGroup({getDb:async()=>(await initializeFirebase()).r
 const resolveOwnerDestination=sock=>adminGroup.destination(sock);
 const callPolicy=createCallPolicy({getMode:getCallRejectMode,setMode:setCallRejectMode,logger});
 const spamProtection=createSpamProtection();
-const notifyOwner=(sock,event)=>baseNotifyOwner(sock,event,resolveOwnerDestination,rememberAssistantReply);
+const sendOwnerNotice=(sock,content,jid)=>adminGroup.send(sock,content,jid);
+const notifyOwner=(sock,event)=>baseNotifyOwner(sock,event,resolveOwnerDestination,rememberAssistantReply,sendOwnerNotice);
 const ownAudit=createOwnAudit({notify:notifyOwner});
 async function reminderDestination(sock,chatId){
   if(chatId.endsWith('@g.us'))return await adminGroup.authorized(sock,chatId)?chatId:null;
@@ -155,7 +156,7 @@ const { applyMessagePolicy, handleAdminGroup } = require('./runtime/administrati
   canRecallStored, canRecall, firstTime
 });
 const { handleCommandBatch } = require('./runtime/messages')({
-  state, adminGroup, callPolicy, reminderService, resolveOwnerDestination, notifyOwner,
+  state, adminGroup, callPolicy, reminderService, resolveOwnerDestination, sendOwnerNotice, notifyOwner,
   ownAudit, spamProtection, rememberAssistantReply, rememberSent, canRecallStored, canRecall,
   sentIds, isNexusQuote, withConnectedSocket, firstTime, applyMessagePolicy, handleAdminGroup
 });
@@ -175,8 +176,9 @@ installExitFlush();
 printBanner().finally(async () => {
   logger.info('[Inicio] Preparando Firebase, WhatsApp y servicios de Nexus.');
   try {
-    const { rtdb, firestore } = await initializeFirebase();
-    startHeartbeat({getDb:async()=>rtdb,checkFirestore:()=>firestore.doc('nexus_health/probe').get(),logger,canNotify:async()=>!!(state.session.connected&&await adminGroup.destination(state.session.sock)),notify:async text=>{
+    // Firebase se comprueba desde los servicios que lo requieren. WhatsApp y los stickers
+    // pueden iniciar aunque el estado de Nexus aún no esté disponible.
+    startHeartbeat({getDb:async()=>(await initializeFirebase()).rtdb,checkFirestore:async()=>(await initializeFirebase()).firestore.doc('nexus_health/probe').get(),logger,canNotify:async()=>!!(state.session.connected&&await adminGroup.destination(state.session.sock)),notify:async text=>{
       const session=state.session;
       if(!session?.connected||!session.sock)throw new Error('WhatsApp desconectado');
       const sent=await adminGroup.send(session.sock,{text});

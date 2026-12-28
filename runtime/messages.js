@@ -24,7 +24,7 @@ const { sendAssistantMessage } = require('../utils/sendLimiter');
 const { runWithPriority } = require('../utils/ffmpegQueue');
 
 module.exports = function createMessages({
-  state, adminGroup, callPolicy, reminderService, resolveOwnerDestination, notifyOwner,
+  state, adminGroup, callPolicy, reminderService, resolveOwnerDestination, sendOwnerNotice, notifyOwner,
   ownAudit, spamProtection, rememberAssistantReply, rememberSent, canRecallStored, canRecall,
   sentIds, isNexusQuote, withConnectedSocket, firstTime, applyMessagePolicy, handleAdminGroup
 }) {
@@ -80,6 +80,9 @@ module.exports = function createMessages({
     if (!chatId || chatId === 'status@broadcast' || chatId.endsWith('@newsletter')) return;
 
     let body = getMessageContent(message);
+    const cmd = body ? body.split(/\s+/, 1)[0].toLowerCase() : '';
+    const commandPlugin = commands.get(cmd);
+    const stickerCommand = commandPlugin && commandPlugin !== assistantPlugin && commandPlugin.command !== '#voz';
     // Una respuesta propia nunca reentra como consulta aunque Baileys entregue el eco antes del ACK.
     if(fromMe && /^\*Nexus\*(?:\s|$)/.test(body))return;
     if ((live||countRecent) && fromMe && chatId !== 'status@broadcast' && !chatId.endsWith('@g.us')) {
@@ -96,7 +99,7 @@ module.exports = function createMessages({
         }
       }
     }
-    if(live&&!fromMe&&session===state.session&&session.connected&&!chatId.endsWith('@g.us')&&typeof pauseSpamChats==='function'){
+    if(live&&!fromMe&&!stickerCommand&&session===state.session&&session.connected&&!chatId.endsWith('@g.us')&&typeof pauseSpamChats==='function'){
       const hit=spamProtection.observe(message,{body,media:hasAssistantMedia(message)});
       if(hit){
         try{
@@ -132,12 +135,11 @@ module.exports = function createMessages({
       // El registro exclusivo es la única interfaz para estos datos. No consultar ni enviar en privados.
       return;
     }
-    const cmd = body ? body.split(/\s+/, 1)[0].toLowerCase() : '';
     const isGroup = chatId.endsWith('@g.us');
     const senderId = (message.key.participant || chatId).replace(/:\d+@/, '@');
     const owner = fromMe || isOwnerMessage(message.key, senderId);
     const assistantOwner=fromMe&&!!session.sock?.user?.id;
-    let plugin = commands.get(cmd);
+    let plugin = commandPlugin;
 
     // Única excepción: administración del grupo de una sola persona, sin IA ni memoria.
     if (isGroup && fromMe && await handleAdminGroup(message,session,body,live,plugin)) return;
@@ -259,6 +261,9 @@ module.exports = function createMessages({
       const sock = session.sock;
       // Desde otro privado la confirmación con nombres se entrega solo al dueño.
       const destination = await resolveOwnerDestination(sock);
+      let configuredGroup = null;
+      try { configuredGroup = await adminGroup.configured(); } catch { return reply(formatNexusActivation(mode), options); }
+      if (configuredGroup && configuredGroup !== destination) return reply(formatNexusActivation(mode), options);
       const ownerJid = [sock.user?.id, sock.user?.lid].map(id => String(id || '').replace(/:\d+@/, '@'))
         .find(id => /^\d+@(?:s\.whatsapp\.net|lid)$/.test(id));
       if (destination || ownerJid) {
@@ -315,7 +320,7 @@ module.exports = function createMessages({
     let delivered = false;
 
     try {
-      const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids),activateReply,mutedContact:key=>muteContact(key,session.contactNames),readSyncedContext:(jid,token)=>session===state.session?session.syncedContext.read(jid,token):[]}));
+      const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,sendOwnerNotice,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids),activateReply,mutedContact:key=>muteContact(key,session.contactNames),readSyncedContext:(jid,token)=>session===state.session?session.syncedContext.read(jid,token):[]}));
       if (plugin === assistantPlugin) await run();
       else delivered = (await (owner ? runWithPriority(run) : run())) === true;
     } catch (error) {
