@@ -41,3 +41,6 @@ credentials*.json
 /config/contactos-autorizados.local.json
 
 /config/call-policy.local.json
+
+config/settings.json.bak
+config/settings.json.*.tmp

@@ -196,8 +196,14 @@ function createReminderService({getDb,canDeliver,send,now=Date.now,logger=consol
         await mutate(current=>copyRows(current,now()));
       }
       const due=Object.values(rows).filter(r=>r.state==='pending'&&r.dueAt<=at&&r.dueAt+GRACE>=at).sort((a,b)=>a.dueAt-b.dueAt);
-      for(const row of due) {
-        if(!await safelyEnabled(row.chatId))continue;
+      // Mantener el orden dentro de cada chat y limitar la presión sobre Firebase.
+      const chats = new Map();
+      for (const row of due) {
+        if (!chats.has(row.chatId)) chats.set(row.chatId, []);
+        chats.get(row.chatId).push(row);
+      }
+      async function deliver(row) {
+        if(!await safelyEnabled(row.chatId))return false;
         const claim=crypto.randomBytes(16).toString('hex');
         const claimedAt=now();
         const result=await mutate(current=>{
@@ -205,7 +211,7 @@ function createReminderService({getDb,canDeliver,send,now=Date.now,logger=consol
           if(!candidate||candidate.state!=='pending'||candidate.chatId!==row.chatId||candidate.dueAt>claimedAt||candidate.dueAt+GRACE<claimedAt)return undefined;
           return {...current,[row.id]:{...candidate,state:'claimed',claim,claimedAt}};
         });
-        if(!result.committed)continue;
+        if(!result.committed)return false;
         // El claim precede al envío. Ante desconexión, timeout o reinicio no
         // se reenvía: preferimos una entrega incierta a un duplicado.
         if(!await safelyEnabled(row.chatId)){
@@ -221,7 +227,21 @@ function createReminderService({getDb,canDeliver,send,now=Date.now,logger=consol
           return false;
         }
       }
-      return false;
+      let delivered = false;
+      const pending = chats.values();
+      async function worker() {
+        for (const queue of pending) {
+          for (const row of queue) {
+            try {
+              if (await deliver(row)) delivered = true;
+            } catch {
+              logger.warn?.('[Recordatorios] No se confirmó la operación en Firebase.');
+            }
+          }
+        }
+      }
+      await Promise.all(Array.from({length: Math.min(3, chats.size)}, worker));
+      return delivered;
     }catch {
       logger.warn?.('[NWA recordatorios] No se pudo comprobar la cola; se mantiene el envío pausado.');
       return false;

@@ -126,7 +126,7 @@ El perfil se configura únicamente en el servidor mediante
 
 ## 🧩 Acciones privadas y heartbeat
 
-- **Recordatorios** mediante lenguaje natural, por ejemplo «recuérdame comprar pan en 10 minutos», «mis recordatorios» y «cancela recordatorio <código>». Persisten en Realtime Database, solo se entregan al chat solicitante con el modo habilitado y sin silencio; no se envían lotes ni se acumulan avisos vencidos. Horario Ecuador continental.
+- **Recordatorios** mediante lenguaje natural, por ejemplo «recuérdame comprar pan en 10 minutos», «mis recordatorios» y «cancela recordatorio <código>». Persisten en Realtime Database, solo se entregan al chat solicitante con el modo habilitado y sin silencio; se respeta el orden por chat y se descartan avisos fuera del margen de entrega. Horario Ecuador continental.
 - **Encuestas** explícitas: «crea una encuesta de qué prefieres, gato o perro» (también admite opciones separadas por `|`). Solo en el chat privado solicitante o registro administrativo verificado.
 - **Reacciones**: cita un mensaje o medio y escribe «reacciona con 👍». Las reacciones espontáneas son ocasionales, limitadas a agradecimientos claros. No se reacciona automáticamente en grupos.
 - **Edición/retirada**: propietario puede citar un mensaje reciente enviado por Nexus y ordenar «edita tu mensaje: texto» o «retira tu mensaje». Para todos, nunca borrado local ni mensajes personales. El control automático solo retira duplicados verificados del propio bot o corrige problemas objetivos de sus propios mensajes, con aviso privado al propietario y texto saneado. La retirada solicitada no garantiza que el destinatario no lo haya visto.
@@ -176,3 +176,18 @@ Pedir «crea un sticker» en lenguaje natural muestra los comandos existentes #s
 ### Mantenimiento de dependencias
 
 Firebase Admin usa las entradas modulares de la versión 14.7.0 (`firebase-admin/app`, `firebase-admin/database` y `firebase-admin/firestore`). La auditoría de dependencias de esta revisión reportó cero vulnerabilidades conocidas; vuelve a ejecutar `npm audit --omit=dev` al actualizar dependencias. No se modifican las bibliotecas ni la implementación del creador de stickers.
+
+### Mantenimiento y pruebas
+
+- Ejecuta `npm ci` y `npm test` con Node.js 24.12 o superior. Las pruebas cargan `config.example.js` en lugar de las credenciales locales. Para iniciar el bot, prepara `config.js` como indica la instalación.
+- Instala FFmpeg y FFprobe en el sistema o indica los ejecutables con `FFMPEG_PATH` y `FFPROBE_PATH`. El contenedor ya los incluye. Los stickers usan la cola de procesos de `utils/ffmpegQueue.js`.
+- `index.js` inicia los servicios y comparte la sesión. En `runtime/`, `connection.js` vincula y reconecta la cuenta, `receiver.js` recibe eventos y sincroniza el historial, `administration.js` comprueba las órdenes del propietario y `messages.js` agrupa y distribuye los mensajes.
+- El procesamiento de comandos registra el nombre del plugin, el resultado de la ejecución y la duración. Con `BOT_DEBUG_RECEIVE=1` se añade el tipo y tamaño de cada lote. Revisa los registros históricos antes de compartirlos.
+- Los ajustes de acceso se escriben mediante reemplazo atómico en `config/settings.json`. Si el archivo falla, se restaura `config/settings.json.bak`. Si hay archivos dañados y ninguna copia válida, se deshabilitan grupos y privados y se activan los límites. Restaura una copia válida y reinicia. Conserva ambos archivos en almacenamiento persistente. Si faltan los dos, se aplican los valores de primera instalación.
+- Los recordatorios vencidos dentro del margen de diez minutos se procesan cada 30 segundos, con hasta tres chats en paralelo y en orden por chat. Una entrega incierta no se repite automáticamente.
+
+#### Código activo y legado
+
+Los servicios actuales cargan `src/modulos/inteligencia.js`, `archivos.js` y `tts.js`. Estos módulos dependen de `src/configuracion.js`, `src/apis/` y los módulos de personalidad, estado, consola y logs de WhatsApp. Conserva estas dependencias.
+
+La ruta antigua de `src/iniciar-nexus.js` incluye componentes que el arranque actual no necesita. Entre ellos están `whatsapp-bot.js`, `sesion-baileys.js`, `firebase.js`, `recordatorios.js`, `acciones-whatsapp.js`, `blacklist-dinamica.js`, `busqueda-web.js`, `contexto-tematico.js` y `memoria-total.js` dentro de `src/modulos/`. Se conservan como referencia. Para cambios en Firebase y recordatorios del bot actual usa `services/firebase.js` y `services/reminders.js`.

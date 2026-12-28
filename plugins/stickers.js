@@ -4,7 +4,7 @@ const fs = require('fs').promises;
 const { existsSync } = require('fs');
 const config = require('../config');
 const crypto = require('crypto');
-const ffmpeg = require('fluent-ffmpeg');
+
 const webp = require('node-webpmux');
 const logger = require('../utils/logger');
 const { getSetting, STICKER_SECONDS, stickerSeconds } = require('../config/settings');
@@ -13,7 +13,7 @@ const { sendReaction, getMessageContent, unwrapMessage, filepathTemp } = require
 const { sendSoundSticker } = require('../utils/soundSticker');
 const { withUploadRetry } = require('../utils/mediaUpload');
 const {
-  FfmpegBusyError, hasPriority, withQueueNotice, execFfmpeg, logSystemKill, systemKillError,
+  FfmpegBusyError, hasPriority, withQueueNotice, execFfmpeg, systemKillError,
 } = require('../utils/ffmpegQueue');
 const {
   findLink, parseLinkBody, downloadLink, buildLinkFilter, missingToolMsg, MISSING_MSG, IG_MISSING_MSG,
@@ -22,7 +22,7 @@ const {
 const { execFile } = require('child_process');
 const { resolveFfmpegPath, resolveFfprobePath } = require('../utils/ffmpegBin');
 
-ffmpeg.setFfmpegPath(resolveFfmpegPath());
+
 
 const MAX_STICKER_JOBS = 30;
 const FFMPEG_TIMEOUT = 2 * 60 * 1000;
@@ -99,32 +99,10 @@ let activeJobs = 0;
 const toldMissing = new Set();
 
 function runFfmpeg(input, outputOptions, output, format, filter) {
-  return new Promise((resolve, reject) => {
-    const cmd = ffmpeg(input).outputOptions(outputOptions);
-    if (filter) cmd.videoFilters(filter);
-    if (format) cmd.toFormat(format);
-    let timer = null;
-    let timedOut = false;
-    const done = (fn) => (arg) => {
-      clearTimeout(timer);
-      fn(arg);
-    };
-    const fail = (err) => {
-      const signal = !timedOut && /killed with signal (\w+)/i.exec(err?.message || '')?.[1];
-      if (!signal) return reject(err);
-      logSystemKill(signal);
-      reject(systemKillError(signal));
-    };
-    cmd.on('start', () => {
-      timer = setTimeout(() => {
-        timedOut = true;
-        logger.warn(`ffmpeg tardó más de ${FFMPEG_TIMEOUT / 1000} s y se canceló.`);
-        reject(new Error('ffmpeg timeout'));
-        cmd.kill('SIGKILL');
-      }, FFMPEG_TIMEOUT);
-    });
-    cmd.on('end', done(resolve)).on('error', done(fail)).save(output);
-  });
+  const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', input, ...outputOptions];
+  if (filter) args.push('-vf', filter);
+  if (format) args.push('-f', format);
+  return executeConversion([...args, output]);
 }
 
 function imageOpts(level) {
@@ -220,9 +198,14 @@ function firstVideoPass(input, filter, output, middle, level, seconds, extra = [
     '-map', '[m]', '-c:v', 'ffv1', '-pix_fmt', 'yuva420p', '-an', ...extra,
     '-t', String(seconds), '-f', 'matroska', middle,
   ];
+  return executeConversion(args);
+}
+
+function executeConversion(args) {
   return new Promise((resolve, reject) => {
-    execFfmpeg(resolveFfmpegPath(), args, { timeout: FFMPEG_TIMEOUT, maxBuffer: 1024 * 1024 }, (err, _out, stderr) => {
+    execFfmpeg(resolveFfmpegPath(), args, { timeout: FFMPEG_TIMEOUT, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 }, (err, _out, stderr) => {
       if (!err) return resolve();
+      if (err instanceof FfmpegBusyError) return reject(err);
       if (err.killed) {
         logger.warn(`ffmpeg tardó más de ${FFMPEG_TIMEOUT / 1000} s y se canceló.`);
         return reject(new Error('ffmpeg timeout'));
@@ -467,8 +450,6 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, withSou
   try {
     sendReaction(sock, message, '⏳');
     const { body: cleanBody, full } = parseLinkBody(body);
-    const host = (() => { try { return new URL(link).hostname.replace(/^www\./, ''); } catch { return 'link'; } })();
-    logCreating(message, `${withSound ? 'con sonido ' : ''}desde ${host}`, parseOverlayText(cleanBody));
     const downloaded = await downloadLink(link);
     input = downloaded.file;
     if (withSound && !downloaded.isVideo) return await fail('*ⓘ El enlace contiene una imagen*\n\nUtiliza `#s` para crear el sticker. El comando `#s+a` requiere un video con audio.');
@@ -482,31 +463,13 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, withSou
     });
   } catch (error) {
     if (error instanceof FfmpegBusyError) return sendReaction(sock, message, '🕐');
-    logger.error(`Error en #s con link: ${error?.stack || error}`);
+    logger.error('Error en #s con link');
     if (error?.userMsg === MISSING_MSG || error?.userMsg === IG_MISSING_MSG) toldMissing.add(`${sender}|${error.userMsg}`);
     await fail(getErrorMessage(error));
   } finally {
     activeJobs--;
     if (input) await fs.unlink(input).catch(() => {});
   }
-}
-
-function stickerKind(media, withSound) {
-  if (withSound) return 'de video con sonido';
-  if (!media.isVideo) return 'de imagen';
-  return media.content.gifPlayback ? 'de gif' : 'de video';
-}
-
-function logCommandOnce(message, detail) {
-  if (message.commandLogged) return;
-  message.commandLogged = true;
-  const parts = [message.commandLog, detail?.replace(/[*_`]/g, '').replace(/\s*\n+\s*/g, ' ')].filter(Boolean);
-  if (parts.length) logger.info(parts.join(' → '));
-}
-
-function logCreating(message, kind, overlayText) {
-  const text = overlayText ? ` con texto "${overlayText}"` : '';
-  logCommandOnce(message, `creando sticker ${kind}${text}`);
 }
 
 const queueReply = (reply) => (ahead) => reply(
@@ -524,7 +487,6 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
   const maxSeconds = stickerSeconds(owner);
 
   const fail = async (text) => {
-    logCommandOnce(message, text);
     await sendReaction(sock, message, '❌');
     return reply(text);
   };
@@ -556,7 +518,6 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
   let input;
   try {
     input = filepathTemp('stk_in', `.${media.ext}`);
-    logCreating(message, stickerKind(media, withSound), parseOverlayText(body));
     sendReaction(sock, message, '⏳');
     try {
       await downloadMedia(media.content, media.type, input);
@@ -571,7 +532,7 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
     }));
   } catch (error) {
     if (error instanceof FfmpegBusyError) return sendReaction(sock, message, '🕐');
-    logger.error(`Error en #sticker: ${error?.stack || error}`);
+    logger.error('Error en #sticker');
     await fail(getErrorMessage(error));
   } finally {
     activeJobs--;
@@ -579,12 +540,4 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
   }
 };
 
-const loggedHandler = async (message, ...rest) => {
-  try {
-    return await handler(message, ...rest);
-  } finally {
-    logCommandOnce(message);
-  }
-};
-
-module.exports = { command: '#s', aliases: ['#sticker', '#stiker', '#s+a'], handler: loggedHandler, logsCommand: true, extractAudio };
+module.exports = { command: '#s', aliases: ['#sticker', '#stiker', '#s+a'], handler, extractAudio };

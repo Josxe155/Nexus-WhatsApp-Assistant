@@ -93,35 +93,4 @@ function execFfmpeg(file, args, options, callback) {
   }, (err) => callback?.(err, '', ''));
 }
 
-const CAPABILITY_ARGS = new Set(['-filters', '-codecs', '-encoders', '-formats']);
-
-function installFluentFfmpegQueue() {
-  let FfmpegCommand;
-  try { FfmpegCommand = require('fluent-ffmpeg'); } catch { return; }
-  const proto = FfmpegCommand?.prototype;
-  if (!proto?._spawnFfmpeg || proto._spawnFfmpeg.__queued) return;
-
-  const original = proto._spawnFfmpeg;
-
-  const queued = function (args, options, processCB, endCB) {
-    if (typeof options === 'function') { endCB = processCB; processCB = options; options = {}; }
-    if (typeof endCB === 'undefined') { endCB = processCB; processCB = function () {}; }
-    if (CAPABILITY_ARGS.has(args?.[0])) return original.call(this, args, options, processCB, endCB);
-
-    acquire().then((release) => {
-      try {
-        original.call(this, args, options, processCB, (...res) => {
-          release();
-          endCB(...res);
-        });
-      } catch (err) {
-        release();
-        endCB(err);
-      }
-    }, (err) => endCB(err));
-  };
-  queued.__queued = true;
-  proto._spawnFfmpeg = queued;
-}
-
-module.exports = { execFfmpeg, logSystemKill, systemKillError, installFluentFfmpegQueue, FfmpegBusyError, runWithPriority, hasPriority, withQueueNotice };
+module.exports = { execFfmpeg, logSystemKill, systemKillError, FfmpegBusyError, runWithPriority, hasPriority, withQueueNotice };
