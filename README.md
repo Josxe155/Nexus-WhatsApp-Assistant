@@ -37,8 +37,8 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 | Comando | Función |
 | --- | --- |
 | `#menu` | Mostrar menú de stickers, edición y conversión |
-| `#s` / `#sticker` / `#stiker` | Crear sticker |
-| `#s+a` | Crear sticker de video con sonido |
+| `#sticker` / `#stiker` | Crear un sticker sin sonido desde un archivo adjunto o citado |
+| `#s+a` | Enviar un video de WhatsApp con este comando en la descripción o responder al video para crear un sticker con sonido |
 | `#s <enlace>` | Crear un sticker cuadrado desde una imagen o publicación compatible |
 | `#s <enlace> completo` | Conservar la imagen entera con márgenes transparentes |
 | `#s <enlace> "Hola"` | Añadir texto al sticker |
@@ -47,13 +47,13 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 
 - `#s <enlace>` crea un sticker animado cuadrado con el audio del TikTok si está disponible.
 - `#s <enlace> completo` conserva el encuadre vertical.
-- `#s <enlace> "Hola"` añade texto. El audio también se conserva con texto o con `completo`. Puedes seguir usando `#s+a`. Si no se puede extraer el sonido, Nexus avisa y envía el sticker sin audio.
+- `#s <enlace> "Hola"` añade texto. El audio también se conserva con texto o con `completo`. Usa `#s` solo para enlaces y `#s+a` solo para videos adjuntos o citados en WhatsApp. Si no se puede extraer el sonido, Nexus avisa y envía el sticker sin audio.
 
 Docker incluye [yt-dlp](https://github.com/yt-dlp/yt-dlp). Fuera de Docker, instala `yt-dlp` en el PATH o apunta `YT_DLP_PATH` a su ejecutable. Se descargan hasta dos videos a la vez, con un máximo de 50 MiB y 90 segundos de espera por descarga. Se aplica el límite de duración de stickers del bot. No se usan cuentas ni cookies de sesión. TikTok puede limitar el acceso desde el servidor. No se admiten perfiles, directos ni álbumes.
 
 **Stickers desde enlaces de imagen.** Usa por ejemplo `#s https://raw.githubusercontent.com/github/explore/main/topics/nodejs/nodejs.png completo`. [Sharp](https://github.com/lovell/sharp) (Apache-2.0) convierte imágenes estáticas JPG, PNG y WebP en stickers WebP de 512 × 512. El enlace HTTPS debe responder directamente con la imagen, sin redirecciones ni inicio de sesión. Se aceptan hasta 8 MiB y 16 megapíxeles. El bot comprueba la dirección pública con [ipaddr.js](https://github.com/whitequark/ipaddr.js) y permite hasta tres conversiones de enlaces de imagen a la vez. El propietario puede usar `#s-links off` y `#s-links on`.
 
-Para publicaciones y reels públicos de Instagram se usa [Instaloader](https://github.com/instaloader/instaloader). Docker lo instala junto con FFmpeg. Fuera de Docker, instala Instaloader en el PATH o define `INSTALOADER_PATH`. Instagram puede bloquear descargas o exigir inicio de sesión. Para reels con audio usa `#s+a <enlace>`.
+Para publicaciones y reels públicos de Instagram se usa [Instaloader](https://github.com/instaloader/instaloader). Docker lo instala junto con FFmpeg. Fuera de Docker, instala Instaloader en el PATH o define `INSTALOADER_PATH`. Instagram puede bloquear descargas o exigir inicio de sesión. Para reels con audio usa `#s <enlace>`.
 
 La IA no procesa mensajes ni responde en grupos, incluso para el propietario y con el modo de voz activo. El chatbot automático y los demás comandos no responden en grupos. Se conservan las restricciones de los grupos autorizados y los límites del bot. La atención en privado mantiene su funcionamiento. Una invocación escrita @Nexus o una cita no habilitan grupos. Los controles de acceso a grupos autorizados y los límites de stickers son independientes de los modos de la IA.
 

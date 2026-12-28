@@ -30,7 +30,7 @@ function stickerHelpRequested(text){
  const normalized=String(text||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
  return /(?:^|\b)(?:crea(?:r|me|s)?|crees|crear(?:me)?|haz(?:me)?|hagas|hacer(?:me)?|haces|gener(?:a|ar|es)|convierte|convertir)\b[^\n]{0,70}\b(?:sticker(?:s)?|pegatina(?:s)?)\b/.test(normalized)&&!/\b(?:no|nunca)\s+(?:crea|quiero|hagas|haz|generes)\b/.test(normalized);
 }
-const stickerHelp='Para crear stickers usa los comandos del menú:\n• *#s*: envíalo junto a una imagen o video, o cita el archivo.\n• *#s+a*: envíalo junto a un video con sonido para un sticker animado con audio.\n• *#menu*: consulta los comandos de stickers.\nLa creación de stickers es independiente de la IA.';
+const stickerHelp='Para crear stickers usa los comandos del menú:\n• *#s <enlace>*: pega un enlace de TikTok o Instagram. El video conserva el sonido disponible.\n• *#sticker*: envía o cita un archivo para crear un sticker sin sonido.\n• *#s+a*: envía o cita un video de WhatsApp para crear un sticker con audio.\n• *#menu*: consulta los comandos de stickers.\nLa creación de stickers es independiente de la IA.';
 function help(owner=false) {
   const lines=[
     '╭─「 *NEXUS ASSISTANT* 」',

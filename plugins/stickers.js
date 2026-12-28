@@ -436,7 +436,7 @@ async function makeAndSendSticker({
 }
 
 /** #s <link> [completo] ["texto"]: baja el video del link y lo vuelve sticker centrado. */
-async function stickerFromLink({ message, sock, reply, fail, link, body, withSound, creatorName, maxSeconds }) {
+async function stickerFromLink({ message, sock, reply, fail, link, body, creatorName, maxSeconds }) {
   const sender = message.key.participant || message.key.remoteJid;
   const missing = await missingToolMsg(link);
   if (missing) {
@@ -453,7 +453,6 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, withSou
     const overlayText = parseOverlayText(cleanBody);
     const downloaded = await downloadLink(link, full);
     input = downloaded.file;
-    if (withSound && !downloaded.isVideo) return await fail('*ⓘ El enlace contiene una imagen*\n\nUtiliza `#s` para crear el sticker. El comando `#s+a` requiere un video con audio.');
 
     if (downloaded.webp) {
       if (!overlayText) {
@@ -469,7 +468,7 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, withSou
       const preFilter = downloaded.webp ? null : await buildLinkFilter(input, full);
       await makeAndSendSticker({
         sock, message, reply, input, isVideo: downloaded.isVideo,
-        overlayText, withSound: withSound || downloaded.source === 'tiktok', creatorName, preFilter, maxSeconds,
+        overlayText, withSound: downloaded.isVideo, creatorName, preFilter, maxSeconds,
       });
     });
   } catch (error) {
@@ -492,7 +491,8 @@ const sizeText = (bytes) => `*⚠️ Límite de tamaño excedido*\n\n› Tamaño
 const handler = async (message, sock, reply, _isGroup, _body, owner = false) => {
   const jid = message.key.remoteJid;
   const body = getMessageContent(message);
-  const withSound = body.split(/\s+/, 1)[0].toLowerCase() === '#s+a';
+  const command = body.split(/\s+/, 1)[0].toLowerCase();
+  const withSound = command === '#s+a';
   const senderId = (message.key.participant || jid).replace(/:\d+@/, '@');
   const creatorName = message.pushName || senderId.split('@')[0];
   const maxSeconds = stickerSeconds(owner);
@@ -502,23 +502,26 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
     return reply(text);
   };
 
+  if (command === '#s') {
+    const link = findLink(body);
+    if (!link) return fail('Usa `#s <enlace>`. Para un video de WhatsApp, envíalo con `#s+a` o responde al video con ese comando.');
+    if (!owner && getSetting('links') === false) {
+      const key = `${senderId}|links`;
+      if (toldMissing.has(key)) return sendReaction(sock, message, '❌');
+      toldMissing.add(key);
+      return fail('*ⓘ Links desactivados*\n\nEl dueño desactivó los stickers desde links.');
+    }
+    return stickerFromLink({ message, sock, reply, fail, link, body, creatorName, maxSeconds });
+  }
+
   const media = getMedia(message);
-  const link = !media || media.invalid ? findLink(body) : null;
-  if (link && !owner && getSetting('links') === false) {
-    const key = `${senderId}|links`;
-    if (toldMissing.has(key)) return sendReaction(sock, message, '❌');
-    toldMissing.add(key);
-    return fail('*ⓘ Links desactivados*\n\nEl dueño desactivó los stickers desde links.');
-  }
-  if (link) return stickerFromLink({ message, sock, reply, fail, link, body, withSound, creatorName, maxSeconds });
-  if (!media) {
+  if (!media || media.invalid) {
     return fail(withSound
-      ? '*Sticker con audio*\n\nResponde a un video con `#s+a` o envía `#s+a <link>`.'
-      : '*Crear sticker*\n\nResponde a una imagen o video con `#s`, o envía `#s <link>`.\n\n_Video público de TikTok, Instagram público o imagen HTTPS directa (JPG, PNG o WebP)._');
+      ? 'Envía un video de WhatsApp con `#s+a` o responde al video con `#s+a`. Para enlaces usa `#s <enlace>`.'
+      : 'Envía o cita un archivo con `#sticker`. Para enlaces usa `#s <enlace>`.');
   }
-  if (media.invalid) return fail('*⚠️ Formato no compatible*\n\nEnvía una imagen, un video o un GIF e inténtalo de nuevo.');
   if (media.unsupported) return fail('*⚠️ Formato no compatible*\n\nFormatos admitidos:\n› Imágenes: JPG, PNG, GIF, WEBP y BMP.\n› Videos: MP4, WEBM, MOV, AVI y 3GP.');
-  if (withSound && !media.isVideo) return fail('*ⓘ Se necesita un video*\n\nEl comando `#s+a` requiere un video con audio. Para imágenes, utiliza `#s`.');
+  if (withSound && !media.isVideo) return fail('*ⓘ Se necesita un video*\n\nEl comando `#s+a` requiere un video con audio. Para imágenes, utiliza `#sticker`.');
 
   const declaredSize = Number(media.content.fileLength) || 0;
   if (declaredSize > MAX_FILE_SIZE) return fail(sizeText(declaredSize));

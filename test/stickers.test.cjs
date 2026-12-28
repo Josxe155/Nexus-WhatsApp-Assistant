@@ -238,3 +238,52 @@ test('los secretos de mensajes no se guardan en la sesión', async () => {
   assert.deepEqual(writes, [{ 'pre-key': { 1: { k: 1 } } }]);
   assert.deepEqual(await keys.get('message-secret', ['a']), {});
 });
+
+test('#s solo recibe enlaces y #s+a no descarga URLs', async () => {
+  const plugin = loadWith('../plugins/stickers', {
+    '../utils/linkMedia': { findLink: require('../utils/linkMedia').findLink, missingToolMsg: assert.fail },
+    '../utils/downloadFile': { downloadToFile: assert.fail },
+  });
+  const sock = { sendMessage: async () => {} };
+  for (const message of [
+    { conversation: '#s+a https://vm.tiktok.com/Zabcd1234/' },
+    { videoMessage: { caption: '#s' } },
+    { extendedTextMessage: { text: '#s', contextInfo: { quotedMessage: {videoMessage:{}} } } },
+  ]) {
+    const replies = [];
+    await plugin.handler({ key: { remoteJid:'chat' }, message }, sock, text=>replies.push(text));
+    assert.match(replies[0], /#s <enlace>/);
+    assert.match(replies[0], /#s\+a/);
+  }
+});
+
+test('#s+a extrae el audio de videos enviados y citados en WhatsApp', async t => {
+  const { spawnSync, execFileSync } = require('node:child_process');
+  const { resolveFfmpegPath, resolveFfprobePath } = require('../utils/ffmpegBin');
+  for (const bin of [resolveFfmpegPath(),resolveFfprobePath()]) {
+    if (spawnSync(bin,['-version']).error?.code === 'ENOENT') return t.skip('Requiere FFmpeg y FFprobe');
+  }
+  const video = execFileSync(resolveFfmpegPath(), [
+    '-v','error','-f','lavfi','-i','testsrc2=size=128x96:duration=1',
+    '-f','lavfi','-i','sine=frequency=440:duration=1','-c:v','mpeg4',
+    '-c:a','aac','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1',
+  ]);
+  const plugin = loadWith('../plugins/stickers', {
+    '../utils/downloadFile': { downloadToFile: (_, type, file) => {
+      assert.equal(type, 'video');
+      return fs.promises.writeFile(file, video);
+    } },
+  });
+  for (const message of [
+    { videoMessage: { caption: '#s+a' } },
+    { extendedTextMessage: { text: '#s+a', contextInfo: { quotedMessage: {videoMessage:{}} } } },
+  ]) {
+    const sent = [], replies = [];
+    await plugin.handler({ key: {remoteJid:'chat'}, message },
+      { sendMessage: async (_,payload) => { sent.push(payload); } }, text=>replies.push(text));
+    assert.deepEqual(replies, []);
+    const payload = sent.find(m=>m.sticker);
+    assert.ok(payload?.sticker.includes(Buffer.from('ANIM')));
+    assert.ok(payload.sound?.includes(Buffer.from('OpusHead')));
+  }
+});
