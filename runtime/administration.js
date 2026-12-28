@@ -1,6 +1,6 @@
 'use strict';
 
-const { sendReaction } = require('../utils/common');
+const { sendReaction, formatNexusActivation } = require('../utils/common');
 const logger = require('../utils/logger');
 const { classifyOwnerStats, formatOwnerStats } = require('../services/owner-conversations');
 const { classifyCallPolicy, classifyMessagePolicy } = require('../services/call-policy');
@@ -113,6 +113,13 @@ module.exports = function createAdministration({
       const mode = await setChatbotMode(target);
       await updateAssistantProfileStatus(sock,mode!=='off',logger,true);
       await sendReaction(sock, message, '✅');
+      if (command === '#on') {
+        try {
+          await reply(formatNexusActivation(mode));
+        } catch {
+          logger.warn('[NWA] Nexus está activo. No se pudo enviar el mensaje de confirmación.');
+        }
+      }
       return true;
     }
     if(command==='#verificarowner'){await reply('✅ Propietario verificado: mensaje emitido desde tu cuenta vinculada y grupo administrativo exclusivo.');return true;}

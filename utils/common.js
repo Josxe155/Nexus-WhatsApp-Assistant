@@ -77,4 +77,11 @@ function filepathTemp(prefix, ext = '.tmp') {
   return path.join(dir, name);
 }
 
-module.exports = { sendReaction, getMessageContent, unwrapMessage, dualUploadParentId, filepathTemp };
+function formatNexusActivation(mode) {
+  const isVoice = mode === 'voice';
+  const label = isVoice ? '🎙️ *Voz*' : '💬 *Texto*';
+  const detail = isVoice ? 'Respuestas privadas en notas de voz.' : 'Respuestas privadas por escrito.';
+  return `🟢 *Chatbot activado*\n\nÚltimo modo activo: ${label}\n${detail}`;
+}
+
+module.exports = { sendReaction, formatNexusActivation, getMessageContent, unwrapMessage, dualUploadParentId, filepathTemp };

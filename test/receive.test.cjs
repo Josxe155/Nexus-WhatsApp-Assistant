@@ -804,19 +804,21 @@ test('los cambios del registro reaccionan y los errores de ejecución avisan con
     m.key.fromMe = true;
     m.message = { conversation: cmd };
     await bot.deliver('notify', m);
-    assert.equal(bot.sent.at(-1).content.react.text, expected);
-    assert.equal(bot.sent.at(-1).content.react.key.id, cmd);
+    const reaction = bot.sent.at(cmd === '#on' ? -2 : -1).content.react;
+    assert.equal(reaction.text, expected);
+    assert.equal(reaction.key.id, cmd);
+    if (cmd === '#on') assert.match(bot.sent.at(-1).content.text, /Último modo activo: 💬 \*Texto\*/);
   }
   const removed = message('removed', group);
   removed.key.fromMe = true;
   removed.message = { conversation: '#bot on' };
   await bot.deliver('notify', removed);
-  assert.equal(bot.sent.length, 4);
+  assert.equal(bot.sent.length, 5);
   assert.deepEqual(bot.controlEvents, ['on', 'off', 'voice', 'voice-off']);
   await bot.deliver('notify', message('failed'));
   assert.equal(bot.sent.at(-1).content.react.text, '⚠️');
   assert.equal(bot.sent.at(-1).content.react.key.id, 'failed');
-  assert.ok(bot.sent.every(item => !item.content.text));
+  assert.equal(bot.sent.filter(item => item.content.text).length, 1);
 });
 
 test('un control de Nexus fallido reacciona con ❌ y los otros comandos del chatbot con ⚠️', async () => {

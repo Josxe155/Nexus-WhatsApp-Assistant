@@ -1,6 +1,6 @@
 'use strict';
 
-const { sendReaction } = require('../utils/common');
+const { sendReaction, formatNexusActivation } = require('../utils/common');
 const logger = require('../utils/logger');
 
 const {
@@ -104,10 +104,12 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   if (cmd === '#on' || cmd === '#off') {
     if (!owner || !privateChat(message)) return sendReaction(sock, message, '❌');
     const enabled = cmd === '#on';
-    await setChatbotEnabled(enabled);
+    const mode = await setChatbotEnabled(enabled);
     logger.info('[NWA] Modo global: '+(enabled?'activado':'apagado'));
     await updateAssistantProfileStatus(sock, enabled, logger, true);
-    return sendReaction(sock, message, '✅');
+    await sendReaction(sock, message, '✅');
+    if (enabled) return reply(formatNexusActivation(mode), { skipTyping: true, informational: true });
+    return;
   }
 
   if (cmd === '#mute' || cmd === '#unmute') {

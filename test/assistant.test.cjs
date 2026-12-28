@@ -41,7 +41,7 @@ test('#on y #off activan y desactivan el chatbot automático global', async () =
   const profile = { calls: [] };
   const plugin = loadAssistant({
     async isChatbotEnabled() { return enabled; },
-    async setChatbotEnabled(value) { enabled = value; changes.push(value); },
+    async setChatbotEnabled(value) { enabled = value; changes.push(value); return value ? 'voice' : 'off'; },
     async isChatMuted() { return false; },
     async setChatMuted() {},
     async clearHistory() {},
@@ -49,7 +49,8 @@ test('#on y #off activan y desactivan el chatbot automático global', async () =
   const on = ctx('#on');
   await on.run(plugin);
   assert.equal(enabled, true);
-  assert.deepEqual(on.replies, []);
+  assert.equal(on.replies.length, 1);
+  assert.match(on.replies[0], /Último modo activo: 🎙️ \*Voz\*/);
   assert.equal(on.socketCalls[0].content.react.text, '✅');
   const off = ctx('#off');
   await off.run(plugin);

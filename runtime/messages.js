@@ -238,7 +238,7 @@ module.exports = function createMessages({
     };
     const explicitCommand = live && commands.has(cmd);
     let commandFailed = false;
-    const reply = async (txt, {skipTyping=false, failed=false} = {}) => {
+    const reply = async (txt, {skipTyping=false, failed=false, informational=false} = {}) => {
       if (failed) commandFailed = true;
       try {
         const content = { text: plugin.command==='#menu'?txt:plugin===assistantPlugin?formatWhatsAppText(cleanOutput(`*Nexus* ${txt}`)):`*Nexus* ${txt}` };
@@ -252,7 +252,7 @@ module.exports = function createMessages({
         }
         return await session.sock.sendMessage(chatId, content, { quoted: message });
       } catch (err) {
-        commandFailed = true;
+        if (!informational) commandFailed = true;
         logger.error('Error enviando respuesta.');
       }
     };
