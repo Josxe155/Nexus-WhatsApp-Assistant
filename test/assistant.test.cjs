@@ -55,7 +55,7 @@ test('#on y #off activan y desactivan el chatbot automático global', async () =
   await off.run(plugin);
   assert.equal(enabled, false);
   assert.deepEqual(off.replies, []);
-  assert.equal(off.socketCalls[0].content.react.text, '❌');
+  assert.equal(off.socketCalls[0].content.react.text, '✅');
   assert.deepEqual(changes, [true, false]);
   assert.deepEqual(profile.calls, [true, false], 'la biografía debe reflejar cada cambio global');
 });
@@ -229,7 +229,8 @@ test('un interlocutor sin autoridad no cambia controles naturales ni obtiene una
 test('el propietario puede silenciar y reactivar un contacto exento de rechazo de llamadas',async()=>{
  const changes=[];const plugin=loadAssistant({isChatbotEnabled:async()=>true,setChatMuted:async(jid,value)=>{changes.push([jid,value]);return true;}});
  const jid='777@lid';const mute=ctx('#mute',jid);mute.message.key.remoteJidAlt='777777777@s.whatsapp.net';await mute.run(plugin);
- assert.deepEqual(changes,[[jid,true]]);assert.deepEqual(mute.replies,[]);assert.equal(mute.socketCalls[0].content.react.text,'🔇');
- const unmute=ctx('#unmute',jid);await unmute.run(plugin);assert.deepEqual(changes,[[jid,true],[jid,false]]);assert.equal(unmute.socketCalls[0].content.react.text,'🔊');
+ assert.deepEqual(changes,[[jid,true]]);assert.deepEqual(mute.replies,[]);assert.equal(mute.socketCalls[0].content.react.text,'✅');
+ const unmute=ctx('#unmute',jid);await unmute.run(plugin);assert.deepEqual(changes,[[jid,true],[jid,false]]);assert.equal(unmute.socketCalls[0].content.react.text,'✅');
  const peer=ctx('#mute',jid,false);await peer.run(plugin);assert.equal(changes.length,2);
+ assert.equal(peer.socketCalls[0].content.react.text,'❌');
 });

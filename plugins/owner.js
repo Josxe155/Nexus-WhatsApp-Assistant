@@ -95,7 +95,7 @@ function adminMenu(linked) {
     '*NEXUS · MENÚ DEL DUEÑO*',
     ...(linked ? ['', '*CHATBOT NEXUS · SOLO PRIVADOS*',
       'El chatbot permanece apagado en todos los grupos.',
-      '• #on / #off — Activar texto o apagar respuestas automáticas.',
+      '• #on / #off — Activar Nexus en el modo guardado o apagar respuestas automáticas.',
       '• #voz on / #voz off — Activar voz o volver a texto.',
       '• #mute / #unmute — Silenciar o reactivar el chat privado actual.',
       'Si vinculaste el registro administrativo, usa allí los controles globales.'] : []),

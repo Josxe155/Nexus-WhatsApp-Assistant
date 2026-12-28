@@ -22,7 +22,7 @@ Conversaciones privadas, voz, visión, recados y herramientas útiles en un solo
 
 - 🎨 Creación de stickers a partir de imágenes y videos.
 - 💬 Chatbot en conversaciones privadas, con memoria de hasta 32 mensajes recientes (12.000 caracteres de contexto en texto).
-- 🎙️ Modo global exclusivo: `#voz on` activa solo voz, `#on` vuelve a solo texto y `#off` apaga la IA. Solo el propietario cambia el modo.
+- 🎙️ Modo global exclusivo: `#voz on` activa solo voz, `#on` recupera el modo guardado y `#off` apaga la IA. Solo el propietario cambia el modo.
 - 🔒 Protección de grupos: los mensajes normales y los comandos de IA quedan bloqueados.
 - ✉️ Recados privados y última actividad del propietario.
 - 🗣️ Invoca Nexus con `@Nexus` o responde citando una respuesta del asistente desde tu propio número.
@@ -99,14 +99,14 @@ Utiliza únicamente `index.js` como punto de entrada. Los módulos antiguos de `
 | `#help` / `#ayuda` | Ayuda del chatbot y utilidades; no incluye comandos de stickers |
 | `#medios` | Consultar metadatos y descripciones de medios recientes del propio chat |
 | `#chat <mensaje>` | Consulta manual en privado |
-| `#on` / `#off` | Solo texto / apagar IA global (solo propietario) |
+| `#on` / `#off` | Reactivar el modo guardado / apagar IA global (solo propietario) |
 | `#mute` / `#unmute` | Silenciar o reactivar un chat (solo propietario) |
 | `#estado` | Consultar modo, silencio, memoria e invocación manual |
 | `#bio` | Comprobar si la biografía del número vinculado coincide con el modo (solo propietario) |
 | `#voz` / `#tts` | Consultar estado y ayuda de voz |
 | `#voz on` / `#voz off` | Solo notas de voz / solo texto (global, solo propietario) |
 
-El último comando global sustituye al anterior. El estado persiste en Firebase; `#off` apaga las respuestas automáticas y los comandos de IA dependientes del modo, sin apagar stickers. `@Nexus` permite una consulta puntual de texto sin cambiar el modo; con el modo apagado no guarda ni recupera memoria en Firestore. La invocación literal también atraviesa el silencio impuesto por el dueño sin guardar ni recuperar memoria; sigue respetando privacidad y pausa antispam. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; no se duplica la respuesta como texto. Si falla la síntesis, se registra el error y puede aparecer un aviso breve, no la respuesta textual. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
+El estado persiste en Firebase. `#on` recupera el último modo de respuesta (texto si aún no hay un modo guardado). `#off` apaga las respuestas automáticas y los comandos de IA dependientes del modo, sin apagar stickers. `@Nexus` permite una consulta puntual de texto sin cambiar el modo; con el modo apagado no guarda ni recupera memoria en Firestore. La invocación literal también atraviesa el silencio impuesto por el dueño sin guardar ni recuperar memoria; sigue respetando privacidad y pausa antispam. El modo global de voz está apagado inicialmente. No lee emojis ni marcas de formato y divide respuestas largas en notas consecutivas; no se duplica la respuesta como texto. Si falla la síntesis, se registra el error y puede aparecer un aviso breve, no la respuesta textual. Usa Google TTS y FFmpeg para OGG/Opus; si no se puede convertir, envía MP3 normal. La transcripción de audios entrantes usa Whisper de Groq, respetando los límites de medios.
 
 ## 🧠 Arquitectura e integración
 

@@ -64,7 +64,7 @@ function help(owner=false) {
   if(owner)lines.push(
     '',
     '*ADMINISTRACIÓN · SOLO PROPIETARIO*',
-    '› *#on* / *#off* — Solo texto / apagar respuestas automáticas.',
+    '› *#on* / *#off* — Activar Nexus en el modo guardado / apagar respuestas automáticas.',
     '› *#voz on* / *#voz off* — Solo audio / volver a texto.',
     '› *#mute* / *#unmute* — Silenciar o reactivar el chat.',
     '› *#diagnostico* / *#perfil* / *#bio* — Salud, perfil y biografía.',
@@ -102,20 +102,20 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
 
   if (!liveAction&&['#on','#off','#mute','#unmute','#privacidad'].includes(cmd))return;
   if (cmd === '#on' || cmd === '#off') {
-    if (!owner || !privateChat(message)) return sendReaction(sock, message, '⚠️');
+    if (!owner || !privateChat(message)) return sendReaction(sock, message, '❌');
     const enabled = cmd === '#on';
     await setChatbotEnabled(enabled);
-    logger.info('[NWA] Modo global: '+(enabled?'solo texto':'apagado'));
+    logger.info('[NWA] Modo global: '+(enabled?'activado':'apagado'));
     await updateAssistantProfileStatus(sock, enabled, logger, true);
-    return sendReaction(sock, message, enabled ? '✅' : '❌');
+    return sendReaction(sock, message, '✅');
   }
 
   if (cmd === '#mute' || cmd === '#unmute') {
-    if (!owner) return sendReaction(sock, message, '⚠️');
+    if (!owner) return sendReaction(sock, message, '❌');
     const muted = cmd === '#mute';
-    if (await setChatMuted(chatId, muted) === false) return sendReaction(sock, message, '⚠️');
+    if (await setChatMuted(chatId, muted) === false) return sendReaction(sock, message, '❌');
     logger.info('[NWA] Chat privado: '+(muted?'silenciado, memoria pausada':'habilitado'));
-    return sendReaction(sock, message, muted ? '🔇' : '🔊');
+    return sendReaction(sock, message, '✅');
   }
 
   if(cmd==='#privacidad'){
@@ -126,18 +126,18 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     return reply('Privacidad de este chat: '+(await isPrivacyOptOut(chatId)?'Pausado':'Habilitado')+'. Usa #privacidad off para pausar la IA y la memoria, o #privacidad on para quitar tu pausa. El historial anterior no se elimina.');
   }
   if(cmd==='#diagnostico'){
-    if(!owner)return reply('Solo el propietario puede consultar el diagnóstico.');
+    if(!owner)return reply('Solo el propietario puede consultar el diagnóstico.', {failed:true});
     const h=healthSnapshot(),mode=await getChatbotMode();
     return reply('🩺 Diagnóstico Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo: '+mode+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nÚltimo heartbeat Firebase: '+(h.lastWrite?new Date(h.lastWrite).toLocaleString('es-EC',{timeZone:'America/Guayaquil'}):'sin confirmación')+(h.lastError?' (último intento falló)':''));
   }
   if(cmd==='#verificarowner')return reply(recognizeOwnerRequest?.('#verificarowner',message,sock)||'No puedo comprobar la identidad en este momento.');
   if(cmd==='#perfil'){
-    if(!owner||!selfChat)return reply('Consulta el perfil únicamente desde tu chat personal de WhatsApp.');
+    if(!owner||!selfChat)return reply('Consulta el perfil únicamente desde tu chat personal de WhatsApp.', {failed:true});
     const observed=await readAssistantProfileStatus(sock);
     return reply('Perfil Nexus vinculado\nNombre visible: '+String(sock?.user?.name||'No disponible').slice(0,100)+'\nBiografía: '+(observed.available?(observed.status||'vacía'):'No verificable')+'\nNo se consultaron contactos ni otros perfiles.');
   }
   if (cmd === '#bio') {
-    if(!owner)return reply('⛔ Solo el propietario puede consultar la biografía del bot.');
+    if(!owner)return reply('⛔ Solo el propietario puede consultar la biografía del bot.', {failed:true});
     const expected=await isChatbotEnabled()?LABELS.on:LABELS.off;
     const observed=await readAssistantProfileStatus(sock);
     return reply('🪪 *Biografía Nexus*\nEsperada: '+expected+'\n'+(observed.available?(observed.status===expected?'WhatsApp confirmó que coincide.':observed.status?'WhatsApp devolvió una biografía diferente.':'WhatsApp devolvió una biografía vacía.'):'WhatsApp no devolvió un valor verificable; no puedo confirmar la biografía visible.'));
@@ -161,13 +161,13 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
   if (cmd === '#ayuda' || cmd === '#help') return reply(help(owner));
   if (cmd === '#chat' && (!arg || ['ayuda', 'help'].includes(lowerArg)) && !media) return reply(help(owner));
 
-  if (cmd === '#chat' && lowerArg === 'reset') return reply('El motor NWA gestiona su contexto; este comando ya no está disponible.');
+  if (cmd === '#chat' && lowerArg === 'reset') return reply('El motor NWA gestiona su contexto; este comando ya no está disponible.', {failed:true});
 
   const tools = {'#resumir':'Resume este texto con sus ideas principales:', '#explicar':'Explica el siguiente tema de forma clara:', '#traducir':'Traduce según el idioma solicitado, o al español si no se especifica:', '#corregir':'Corrige ortografía y redacción sin cambiar el sentido:'};
   let prompt = cmd === '#chat' ? arg : body.trim().split('\n').map(stripNexusMention).join('\n').trim();
   if (tools[cmd]) {
     if (!await isChatbotEnabled()) return;
-    if (!arg) return reply('Escribe el contenido después de '+cmd+'.');
+    if (!arg) return reply('Escribe el contenido después de '+cmd+'.', {failed:true});
     prompt = tools[cmd]+'\n'+arg;
   }
   if (!prompt && !media) return manualInvocation&&!await blocked()?reply('Aquí estoy. ¿En qué te ayudo?'):undefined;

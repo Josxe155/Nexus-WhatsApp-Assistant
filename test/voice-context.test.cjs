@@ -82,17 +82,24 @@ test('Firebase global mode migrates boolean and replaces previous state', async 
   assert.equal(raw,'voice');
   assert.equal(await firebase.isChatbotEnabled(),true);
   await firebase.setChatbotEnabled(true);
-  assert.equal(await firebase.getChatbotMode(),'text');
-  assert.equal(raw,true);
-  await firebase.setChatbotMode('voice');
+  assert.equal(await firebase.getChatbotMode(),'voice');
+  assert.equal(raw,'voice');
   await firebase.setChatbotEnabled(false);
-  assert.equal(raw,null);
+  assert.equal(raw,'off-voice');
   assert.equal(await firebase.getChatbotMode(),'off');
   assert.equal(await firebase.isChatbotEnabled(),false);
+  const restarted = stubLoad('services/firebase.js', {'firebase-admin':admin,'../config':{FIREBASE:{
+    DATABASE_URL:'https://example.invalid',
+    SERVICE_ACCOUNT:{project_id:'test',client_email:'test@example.invalid',private_key:'fake'},
+  }}});
+  await restarted.initializeFirebase();
+  assert.equal(await restarted.getChatbotMode(),'off');
+  assert.equal(await restarted.setChatbotEnabled(true),'voice');
   await Promise.all([firebase.setChatbotMode('voice'),firebase.setChatbotEnabled(true),firebase.setChatbotMode('voice'),firebase.setChatbotEnabled(false)]);
   assert.equal(await firebase.getChatbotMode(),'off');
   assert.equal(await firebase.setChatbotMode('voice-off'),'off');
   assert.equal(await firebase.getChatbotMode(),'off');
+  assert.equal(await firebase.setChatbotEnabled(true),'text');
 });
 
 test('motor NWA rechaza grupos antes de descargar o consultar historial', async()=>{

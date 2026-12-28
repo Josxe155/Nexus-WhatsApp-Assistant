@@ -149,42 +149,44 @@ async function setChatMuted(chatId, muted) {
     return true;
   });
 }
-// Un único estado global: los valores booleanos anteriores migran sin perder el estado.
-async function getChatbotMode({awaitWrites=true}={}) {
+// 'off-voice' conserva la preferencia de voz en el mismo registro global.
+async function readChatbotState(awaitWrites) {
   requireReady();
-  if(awaitWrites)await stateWriteQueue.catch(() => {});
-  if (chatbotModeCache && chatbotModeCache.expiresAt > Date.now()) return chatbotModeCache.value;
-  const version=globalMemoryVersion;
+  if (awaitWrites) await stateWriteQueue.catch(() => {});
+  if (chatbotModeCache && chatbotModeCache.expiresAt > Date.now()) return chatbotModeCache;
+  const version = globalMemoryVersion;
   const snap = await rtdb.ref('nexus/chatbot/enabled/global').get();
-  if(version!==globalMemoryVersion&&chatbotModeCache)return chatbotModeCache.value;
-  const raw = snap.exists() ? snap.val() : false;
+  if (version !== globalMemoryVersion && chatbotModeCache) return chatbotModeCache;
+  const raw = snap.val();
   const value = raw === 'voice' ? 'voice' : raw === true || raw === 'text' ? 'text' : 'off';
-  chatbotModeCache = { value, expiresAt: Date.now() + STATE_CACHE_MS };
-  return value;
+  const resume = raw === 'voice' || raw === 'off-voice' ? 'voice' : 'text';
+  chatbotModeCache = { value, resume, expiresAt: Date.now() + STATE_CACHE_MS };
+  return chatbotModeCache;
+}
+async function getChatbotMode({awaitWrites=true}={}) {
+  return (await readChatbotState(awaitWrites)).value;
 }
 async function setChatbotMode(mode) {
   requireReady();
-  if (!['text', 'voice', 'off', 'voice-off'].includes(mode)) throw new Error('Modo no válido.');
-  // Serializar las órdenes para que la última recibida reemplace a las anteriores.
+  if (!['on', 'text', 'voice', 'off', 'voice-off'].includes(mode)) throw new Error('Modo no válido.');
+  // Serializar lectura y escritura conserva el último modo aunque lleguen comandos juntos.
   return serializeState(async () => {
-    if(mode==='voice-off'){
-      if(await getChatbotMode({awaitWrites:false})==='off')return 'off';
-      mode='text';
-    }
+    const current = ['on', 'off', 'voice-off'].includes(mode) ? await readChatbotState(false) : null;
+    const value = mode === 'on' ? current.resume : mode === 'voice-off' ? (current.value === 'off' ? 'off' : 'text') : mode;
+    const resume = mode === 'off' ? current.resume : value === 'voice' ? 'voice' : 'text';
     const ref = rtdb.ref('nexus/chatbot/enabled/global');
-    if (mode === 'off') await ref.remove();
-    else await ref.set(mode === 'text' ? true : 'voice');
-    chatbotModeCache = { value: mode, expiresAt: Date.now() + STATE_CACHE_MS };
+    if (value === 'off' && resume === 'text') await ref.remove();
+    else await ref.set(value === 'off' ? 'off-voice' : value === 'text' ? true : 'voice');
+    chatbotModeCache = { value, resume, expiresAt: Date.now() + STATE_CACHE_MS };
     globalMemoryVersion++;
-    return mode;
+    return value;
   });
-
 }
 async function isChatbotEnabled() {
   return (await getChatbotMode()) !== 'off';
 }
 async function setChatbotEnabled(enabled) {
-  await setChatbotMode(enabled ? 'text' : 'off');
+  return setChatbotMode(enabled ? 'on' : 'off');
 }
 async function memoryAllowed(chatId,{awaitWrites=true}={}) {
   if (!/@(?:s\.whatsapp\.net|lid)$/.test(String(chatId||''))) return false;

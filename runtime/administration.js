@@ -44,7 +44,7 @@ module.exports = function createAdministration({
     const calls=classifyCallPolicy(body);
     const messagesMode=classifyMessagePolicy(body);
     const labelCommand=/^#etiqueta(?:\s|$)/i.test(body);
-    const voiceControl = /^#(?:voz|tts|bot)\s+(on|off)$/.exec(command);
+    const voiceControl = /^#(?:voz|tts)\s+(on|off)$/.exec(command);
     const globalControl = command === '#on' || command === '#off' || !!voiceControl;
     const known=globalControl||['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#help','#ayuda','#verificarowner'].includes(command);
     const action=parseAction(body);
@@ -109,11 +109,10 @@ module.exports = function createAdministration({
     }
     if(globalControl){
       const choice = voiceControl?.[1];
-      const on = command === '#on' || choice === 'on';
-      const target = on ? (choice ? 'voice' : 'text') : choice && !command.startsWith('#bot') ? 'voice-off' : 'off';
+      const target = choice ? (choice === 'on' ? 'voice' : 'voice-off') : command.slice(1);
       const mode = await setChatbotMode(target);
       await updateAssistantProfileStatus(sock,mode!=='off',logger,true);
-      await sendReaction(sock, message, choice ? (choice === 'on' ? '🎙️' : '🔇') : (command === '#on' ? '✅' : '❌'));
+      await sendReaction(sock, message, '✅');
       return true;
     }
     if(command==='#verificarowner'){await reply('✅ Propietario verificado: mensaje emitido desde tu cuenta vinculada y grupo administrativo exclusivo.');return true;}
@@ -127,11 +126,11 @@ module.exports = function createAdministration({
       await reply('🩺 Estado Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo privado: '+await getChatbotMode()+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nFirebase: '+(h.lastError?'último intento falló':h.lastWrite?'heartbeat confirmado':'pendiente'));
       return true;
     }
-    await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off, #bot on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID, #conversaciones para tus estadísticas privadas, #juego on/off y #llamadas para gestionar llamadas. No hay conversación IA en grupos.');
+    await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID, #conversaciones para tus estadísticas privadas, #juego on/off y #llamadas para gestionar llamadas. No hay conversación IA en grupos.');
     return true;
     }).catch(async error => {
       logger.error('[NWA] Falló un comando del registro administrativo.', error);
-      if (session === state.session && session.connected && command.startsWith('#')) await sendReaction(sock, message, '⚠️');
+      if (session === state.session && session.connected && command.startsWith('#')) await sendReaction(sock, message, globalControl ? '❌' : '⚠️');
       return true;
     });
     session.adminQueue=operation;

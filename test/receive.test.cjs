@@ -129,7 +129,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
       isManualInvocationPaused:async()=>manualPaused,
       isChatbotEnabled: async () => chatbotEnabled,
       getChatbotMode:async()=>currentMode,
-      setChatbotMode:async value=>{controlEvents.push(value);currentMode=value==='voice-off'?(currentMode==='off'?'off':'text'):value;return currentMode;},
+      setChatbotMode:async value=>{controlEvents.push(value);if(value==='on')return currentMode==='off'?(currentMode='text'):currentMode;currentMode=value==='voice-off'?(currentMode==='off'?'off':'text'):value;return currentMode;},
       setChatMuted:async (jid,value)=>{controlEvents.push([jid,value]);return true;},
       recordOwnerConversation:async event=>statsEvents.push(event),
       getOwnerConversationStats:async()=>{statsReads++;return statsRows;},
@@ -799,7 +799,7 @@ test('activar los stickers en privado no abre un chatbot privado previamente des
 test('los cambios del registro reaccionan y los errores de ejecución avisan con ⚠️', async () => {
   const group = '777@g.us';
   const bot = await startBot(() => { throw Error('conversión fallida'); }, { adminGroupJid: group, immediateSends: true, expectedErrors: ['[Comando] #s | falló'] });
-  for (const [cmd, expected] of [['#on','✅'], ['#off','❌'], ['#bot on','🎙️'], ['#bot off','🔇']]) {
+  for (const [cmd, expected] of [['#on','✅'], ['#off','✅'], ['#voz on','✅'], ['#voz off','✅']]) {
     const m = message(cmd, group);
     m.key.fromMe = true;
     m.message = { conversation: cmd };
@@ -807,9 +807,30 @@ test('los cambios del registro reaccionan y los errores de ejecución avisan con
     assert.equal(bot.sent.at(-1).content.react.text, expected);
     assert.equal(bot.sent.at(-1).content.react.key.id, cmd);
   }
-  assert.deepEqual(bot.controlEvents, ['text', 'off', 'voice', 'off']);
+  const removed = message('removed', group);
+  removed.key.fromMe = true;
+  removed.message = { conversation: '#bot on' };
+  await bot.deliver('notify', removed);
+  assert.equal(bot.sent.length, 4);
+  assert.deepEqual(bot.controlEvents, ['on', 'off', 'voice', 'voice-off']);
   await bot.deliver('notify', message('failed'));
   assert.equal(bot.sent.at(-1).content.react.text, '⚠️');
   assert.equal(bot.sent.at(-1).content.react.key.id, 'failed');
   assert.ok(bot.sent.every(item => !item.content.text));
+});
+
+test('un control de Nexus fallido reacciona con ❌ y los otros comandos del chatbot con ⚠️', async () => {
+  const bot = await startBot(noop, {
+    immediateSends: true, chatbotEnabled: true,
+    assistantHandler: () => { throw Error('Firebase no disponible'); },
+    expectedErrors: ['[Comando] #chat | falló', '[Comando] #chat | falló'],
+  });
+  for (const [i, command, expected] of [[1, '#off', '❌'], [2, '#chat hola', '⚠️']]) {
+    const m = message('control-' + i);
+    m.key.fromMe = true;
+    m.message = { conversation: command };
+    await bot.deliver('notify', m);
+    assert.equal(bot.sent.at(-1).content.react.text, expected);
+    assert.equal(bot.sent.at(-1).content.react.key.id, m.key.id);
+  }
 });

@@ -147,7 +147,7 @@ module.exports = function createMessages({
     const selfChat = [session.sock?.user?.id,session.sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@')).includes(chatId.replace(/:\d+@/, '@'));
     const selfAction=parseAction(body);
     const identityAsk=typeof isOwnerIdentityRequest==='function'&&isOwnerIdentityRequest(body);
-    if(fromMe&&selfChat&&(['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz','#tts','#bot'].includes(cmd)||isReminderRequest(body)||parseContactIntent(body)||(selfAction&&!['recall','edit','reaction'].includes(selfAction.type)))) {
+    if(fromMe&&selfChat&&(['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz','#tts'].includes(cmd)||isReminderRequest(body)||parseContactIntent(body)||(selfAction&&!['recall','edit','reaction'].includes(selfAction.type)))) {
       try{if(await adminGroup.configured())return;}catch{return;}
     }
     const contactConfirm=isContactConfirmation({message,text:body,sock:session.sock,chatId});
@@ -166,14 +166,20 @@ module.exports = function createMessages({
       : '[Comando] ' + (plugin.command || 'plugin');
     // Los controles de silencio de la IA no desactivan stickers ni menú.
     const chatbot = plugin === assistantPlugin || plugin.command === '#voz';
-    if (chatbot && !owner && getSetting('private') === false) return;
-    if ((!automaticAssistant&&plugin===assistantPlugin) || plugin.command === '#voz') {
+    const chatbotControl = chatbot && (['#on', '#off', '#mute', '#unmute'].includes(cmd) ||
+      (plugin.command === '#voz' && body.trim().split(/\s+/).length > 1));
+    const failureReaction = chatbotControl ? '❌' : '⚠️';
+    if (chatbot && !owner && getSetting('private') === false && !chatbotControl) return;
+    if (!chatbotControl && ((!automaticAssistant&&plugin===assistantPlugin) || plugin.command === '#voz')) {
       try {
         const muted = await isChatMuted(chatId);
-        if (muted && cmd!=='#privacidad' && !(owner && ['#on', '#off', '#unmute', '#estado', '#bio', '#voz', '#tts', '#bot', '#diagnostico', '#perfil'].includes(cmd))) return;
+        if (muted && cmd!=='#privacidad' && !(owner && ['#estado', '#bio', '#voz', '#tts', '#diagnostico', '#perfil'].includes(cmd))) {
+          if (live && commands.has(cmd)) await sendReaction(session.sock, message, failureReaction);
+          return;
+        }
       } catch (error) {
         logger.error('[Firebase] No se pudo verificar el estado persistente.');
-        if (live && commands.has(cmd)) await sendReaction(session.sock, message, '⚠️');
+        if (live && commands.has(cmd)) await sendReaction(session.sock, message, failureReaction);
         return;
       }
     }
@@ -297,7 +303,7 @@ module.exports = function createMessages({
       if (commandFailed) {
         result = 'error';
         if (explicitCommand && session === state.session && session.connected) {
-          await sendReaction(session.sock, message, '⚠️');
+          await sendReaction(session.sock, message, failureReaction);
         }
       }
       logger.info(`${commandLog} | ${result} | ${Date.now() - started} ms`);
