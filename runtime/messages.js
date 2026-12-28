@@ -1,7 +1,7 @@
 'use strict';
 
 const logger = require('../utils/logger');
-const { getMessageContent, sendReaction } = require('../utils/common');
+const { getMessageContent, sendReaction, formatNexusActivation } = require('../utils/common');
 const { checkRateLimit, shouldNotifyLimit, rateLimitMessage, HEAVY_COMMANDS, STICKER_COMMANDS } = require('../utils/rateLimit');
 const { isOwnerMessage } = require('../config/owner');
 const { isChatAllowed, getSetting } = require('../config/settings');
@@ -17,7 +17,8 @@ const { parseWebSearch } = require('../services/web-search');
 const { isReminderRequest } = require('../services/reminders');
 const { cleanOutput, formatWhatsAppText } = require('../services/own-message-audit');
 const { hasMedia: hasAssistantMedia } = require('../services/nwa-chatbot');
-const { isChatMuted, isManualInvocationPaused, isChatbotEnabled, recordOwnerConversation, pauseSpamChats } = require('../services/firebase');
+const { isChatMuted, isManualInvocationPaused, isChatbotEnabled, recordOwnerConversation, pauseSpamChats, getMutedChatEntries } = require('../services/firebase');
+const { activationWithMuted, muteContact } = require('../services/muted-contacts');
 const { findLink } = require('../utils/linkMedia');
 const { sendAssistantMessage } = require('../utils/sendLimiter');
 const { runWithPriority } = require('../utils/ffmpegQueue');
@@ -120,7 +121,7 @@ module.exports = function createMessages({
       const operation=session.adminQueue.catch(()=>{}).then(async()=>{
         if(session!==state.session||!session.connected)return;
         const dest=await adminGroup.destination(session.sock);if(!dest)return;
-        const text=explicitCall?await callPolicy.command(requestedCallMode):await applyMessagePolicy(requestedMessageMode,session.sock,message);
+        const text=explicitCall?await callPolicy.command(requestedCallMode):await applyMessagePolicy(requestedMessageMode,session.sock,message,{contacts:session.contactNames});
         const sent=await adminGroup.send(session.sock,{text:formatWhatsAppText('*Nexus* '+text)},dest);
         rememberAssistantReply(dest,sent.key.id,'text');
       }).catch(()=>logger.warn('[Controles] No se confirmó el cambio de modo.'));
@@ -174,7 +175,6 @@ module.exports = function createMessages({
       try {
         const muted = await isChatMuted(chatId);
         if (muted && cmd!=='#privacidad' && !(owner && ['#estado', '#bio', '#voz', '#tts', '#diagnostico', '#perfil'].includes(cmd))) {
-          if (live && commands.has(cmd)) await sendReaction(session.sock, message, failureReaction);
           return;
         }
       } catch (error) {
@@ -201,10 +201,6 @@ module.exports = function createMessages({
       const blocked=mentionInvocation&&typeof isManualInvocationPaused==='function'?await isManualInvocationPaused(chatId):await isChatMuted(chatId);
       if(blocked)return;
       const globalEnabled=await isChatbotEnabled();
-      if(mentionInvocation&&await isChatMuted(chatId)){
-        // Solo la invocación literal atraviesa el silencio del dueño, nunca los mensajes normales.
-        batch=batch.filter(item=>isNexusMention(item.body));
-      }
       if(!globalEnabled){
         if(!manualInvocation)return;
         // Con el modo apagado solo manda a la IA las invocaciones explícitas.
@@ -257,6 +253,33 @@ module.exports = function createMessages({
       }
     };
 
+    const activateReply = async (mode, options) => {
+      const complete = () => activationWithMuted(mode, getMutedChatEntries, session.contactNames);
+      if (selfChat) return reply(await complete(), options);
+      const sock = session.sock;
+      // Desde otro privado la confirmación con nombres se entrega solo al dueño.
+      const destination = await resolveOwnerDestination(sock);
+      const ownerJid = [sock.user?.id, sock.user?.lid].map(id => String(id || '').replace(/:\d+@/, '@'))
+        .find(id => /^\d+@(?:s\.whatsapp\.net|lid)$/.test(id));
+      if (destination || ownerJid) {
+        const text = formatWhatsAppText(cleanOutput('*Nexus* ' + await complete()));
+        if (session !== state.session || !session.connected || sock !== session.sock) return;
+        try {
+          const sent = destination
+            ? await adminGroup.send(sock, { text }, destination)
+            : await sendAssistantMessage(sock, ownerJid, { text });
+          if (sent?.key?.id) {
+            rememberSent(sent.key.id);
+            rememberAssistantReply(destination || ownerJid, sent.key.id);
+            return sent;
+          }
+        } catch {
+          logger.warn('[NWA] No se pudo enviar la confirmación privada de activación.');
+        }
+      }
+      return reply(formatNexusActivation(mode), options);
+    };
+
     // El chatbot tiene su propio flujo y no comparte esperas ni límites de stickers.
     let finishSticker;
     if (creator) {
@@ -292,7 +315,7 @@ module.exports = function createMessages({
     let delivered = false;
 
     try {
-      const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids),readSyncedContext:(jid,token)=>session===state.session?session.syncedContext.read(jid,token):[]}));
+      const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids),activateReply,mutedContact:key=>muteContact(key,session.contactNames),readSyncedContext:(jid,token)=>session===state.session?session.syncedContext.read(jid,token):[]}));
       if (plugin === assistantPlugin) await run();
       else delivered = (await (owner ? runWithPriority(run) : run())) === true;
     } catch (error) {

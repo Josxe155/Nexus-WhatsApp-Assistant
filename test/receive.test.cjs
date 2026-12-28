@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, nexusPrivate = true, immediateSends = false, expectedErrors = [], stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
+async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, nexusPrivate = true, immediateSends = false, expectedErrors = [], mutedEntries = [], stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -112,6 +112,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
     './services/tolerance': require('../services/tolerance'),
     './services/call-policy': callPolicyFixture?{...require('../services/call-policy'),createCallPolicy:()=>callPolicyFixture,isExemptContact:callPolicyFixture.isExemptContact||(()=>false)}:require('../services/call-policy'),
     './services/owner-labels': {parseLabel:()=>null},
+    './services/muted-contacts': require('../services/muted-contacts'),
     './services/contact-names': {createContactNames:()=>({observe:noop,lookup:()=>null})},
     './services/admin-group': {createAdminGroup:()=>({attach:noop,isSelf:()=>false,authorized:async(_sock,jid)=>jid===adminGroupJid,destination:async()=>adminGroupJid,configured:async()=>adminGroupJid,register:async()=>false,send:async(_sock,content,jid)=>{sent.push({jid,content});return {key:{id:'admin-response'}}}})},
     './services/chat-actions': {parseAction:()=>null},
@@ -128,6 +129,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
       isChatMuted: async () => muted,
       isManualInvocationPaused:async()=>manualPaused,
       isChatbotEnabled: async () => chatbotEnabled,
+      getMutedChatEntries:async()=>mutedEntries,
       getChatbotMode:async()=>currentMode,
       setChatbotMode:async value=>{controlEvents.push(value);if(value==='on')return currentMode==='off'?(currentMode='text'):currentMode;currentMode=value==='voice-off'?(currentMode==='off'?'off':'text'):value;return currentMode;},
       setChatMuted:async (jid,value)=>{controlEvents.push([jid,value]);return true;},
@@ -622,9 +624,9 @@ test('solo órdenes desde la cuenta real o registro exclusivo cambian el modo de
  assert.deepEqual(commands,['reject','allow']);
 });
 
-test('@Nexus es independiente de mute y off, sin procesar mensajes normales del lote', async()=>{
+test('@Nexus funciona con el modo apagado y respeta un chat silenciado', async()=>{
  const received=[];
- const bot=await startBot(noop,{muted:true,manualPaused:false,chatbotEnabled:false,assistantHandler:(m,s,r,g,body,owner,batch,typing,opts)=>received.push({body,batch,opts})});
+ const bot=await startBot(noop,{muted:false,chatbotEnabled:false,assistantHandler:(m,s,r,g,body,owner,batch,typing,opts)=>received.push({body,batch,opts})});
  const m=(id,body,fromMe=false)=>({key:{id,remoteJid:firstChat,fromMe},message:{conversation:body},messageTimestamp:Math.floor(Date.now()/1000)});
  await bot.deliver('notify',m('normal','mensaje sin invocacion'),m('explicit','@nExUs hola'));
  assert.equal(received.length,1);assert.equal(received[0].body,'@nExUs hola');assert.equal(received[0].batch.length,1);assert.equal(received[0].opts.mentionInvocation,true);
@@ -807,7 +809,10 @@ test('los cambios del registro reaccionan y los errores de ejecución avisan con
     const reaction = bot.sent.at(cmd === '#on' ? -2 : -1).content.react;
     assert.equal(reaction.text, expected);
     assert.equal(reaction.key.id, cmd);
-    if (cmd === '#on') assert.match(bot.sent.at(-1).content.text, /Último modo activo: 💬 \*Texto\*/);
+    if (cmd === '#on') {
+      assert.match(bot.sent.at(-1).content.text, /Último modo activo: 💬 \*Texto\*/);
+      assert.match(bot.sent.at(-1).content.text, /🔇 \*Contactos silenciados\*/);
+    }
   }
   const removed = message('removed', group);
   removed.key.fromMe = true;
@@ -835,4 +840,24 @@ test('un control de Nexus fallido reacciona con ❌ y los otros comandos del cha
     assert.equal(bot.sent.at(-1).content.react.text, expected);
     assert.equal(bot.sent.at(-1).content.react.key.id, m.key.id);
   }
+});
+
+test('la lista de #on se entrega al registro del dueño desde otro privado', async () => {
+  const group = '777@g.us';
+  const bot = await startBot(noop, {
+    adminGroupJid: group, immediateSends: true,
+    mutedEntries: [{ jid: '112233@lid', phone: '593900000001', name: 'Ana' }],
+    assistantHandler: async (m, s, reply, g, b, o, batch, typing, options) => {
+      await options.activateReply('voice', { informational: true });
+    },
+  });
+  const incoming = message('private-on', firstChat);
+  incoming.key.fromMe = true;
+  incoming.message = { conversation: '#on' };
+  await bot.deliver('notify', incoming);
+  assert.equal(bot.sent.length, 1);
+  assert.equal(bot.sent[0].jid, group);
+  assert.match(bot.sent[0].content.text, /Último modo activo: 🎙️ \*Voz\*/);
+  assert.match(bot.sent[0].content.text, /Ana \(\+593900000001\)/);
+  assert.doesNotMatch(bot.sent[0].content.text, /@lid/);
 });

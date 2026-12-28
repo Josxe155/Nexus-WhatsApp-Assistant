@@ -89,8 +89,7 @@ async function isChatMuted(chatId){
   return muted||await isPrivacyOptOut(chatId)||await isSpamPaused(chatId);
 }
 async function isManualInvocationPaused(chatId){
-  requireReady();
-  return await isPrivacyOptOut(chatId)||await isSpamPaused(chatId);
+  return isChatMuted(chatId);
 }
 async function isSpamPaused(chatId){
   const key=safeKey(chatId),now=Date.now();
@@ -130,24 +129,47 @@ async function setChatPrivacy(chatId,optOut){
     chatMemoryVersions.set(key,(chatMemoryVersions.get(key)||0)+1);
   });
 }
-async function setChatMuted(chatId, muted) {
+async function setChatMuted(chatId, muted, contact) {
   requireReady();
   const key = safeKey(chatId);
   return serializeState(async()=>{
-    const ref = rtdb.ref(`nexus/mutedChats/${key}`);
-    if (muted) await ref.set(true);
-    else {
-      await rtdb.ref('nexus').update({
-        ['mutedChats/' + key]: null,
-        ['chatbot/spamPause/' + key]: null,
-      });
-      spamPauseCache.set(key,{until:0,expiresAt:Date.now()+STATE_CACHE_MS});
+    const updates = {
+      ['mutedChats/' + key]: muted ? true : null,
+    };
+    const jid = String(chatId).replace(/:\d+@/, '@');
+    if (muted && /^\d+@(?:s\.whatsapp\.net|lid)$/.test(jid)) {
+      updates['mutedContactDetails/' + key] = {
+        jid,
+        phone: /^\d{7,15}$/.test(contact?.phone || '') ? contact.phone : '',
+        name: typeof contact?.name === 'string' ? contact.name.slice(0, 80) : '',
+      };
     }
+    if (!muted) {
+      updates['mutedContactDetails/' + key] = null;
+      updates['chatbot/spamPause/' + key] = null;
+    }
+    await rtdb.ref('nexus').update(updates);
+    if (!muted) spamPauseCache.set(key, {until:0,expiresAt:Date.now()+STATE_CACHE_MS});
     mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });
     boundMutedCache();
     chatMemoryVersions.set(key,(chatMemoryVersions.get(key)||0)+1);
     return true;
   });
+}
+async function getMutedChatEntries() {
+  requireReady();
+  await stateWriteQueue.catch(() => {});
+  const [muted, details] = await Promise.all([
+    rtdb.ref('nexus/mutedChats').get(),
+    rtdb.ref('nexus/mutedContactDetails').get(),
+  ]);
+  const metadata = details.val() || {};
+  return Object.entries(muted.val() || {}).filter(([key, active]) => active === true && /^[a-f0-9]{64}$/.test(key))
+    .map(([key]) => {
+      const record = metadata[key];
+      return record && typeof record.jid === 'string' && /^\d+@(?:s\.whatsapp\.net|lid)$/.test(record.jid)
+        ? { key, jid: record.jid, name: record.name, phone: record.phone } : { key };
+    });
 }
 // 'off-voice' conserva la preferencia de voz en el mismo registro global.
 async function readChatbotState(awaitWrites) {
@@ -319,7 +341,7 @@ async function getOwnerActivity() {
 
 module.exports = {
   getCallRejectMode, setCallRejectMode, recordOwnerActivity, getOwnerActivity, recordOwnerConversation, getOwnerConversationStats, recordExistingConversations, getExistingConversations, getOwnerLabel, setOwnerLabel, recordBotReply, hasBotReplyProof, memoryAllowed, memoryToken,
-  initializeFirebase, isChatMuted, isManualInvocationPaused, isSpamPaused, pauseSpamChats, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted,
+  initializeFirebase, isChatMuted, isManualInvocationPaused, isSpamPaused, pauseSpamChats, isOwnerMuted, isPrivacyOptOut, setChatPrivacy, setChatMuted, getMutedChatEntries,
   isChatbotEnabled, setChatbotEnabled, getChatbotMode, setChatbotMode, getHistory, saveHistory,
   getChatbotSettings, setChatbotSetting, HISTORY_LIMIT,
 };

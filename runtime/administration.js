@@ -1,6 +1,7 @@
 'use strict';
 
-const { sendReaction, formatNexusActivation } = require('../utils/common');
+const { sendReaction } = require('../utils/common');
+const { activationWithMuted, muteContact } = require('../services/muted-contacts');
 const logger = require('../utils/logger');
 const { classifyOwnerStats, formatOwnerStats } = require('../services/owner-conversations');
 const { classifyCallPolicy, classifyMessagePolicy } = require('../services/call-policy');
@@ -10,7 +11,7 @@ const { isReminderRequest } = require('../services/reminders');
 const { cleanOutput, formatWhatsAppText } = require('../services/own-message-audit');
 const { parseLabel } = require('../services/owner-labels');
 const { snapshot:healthSnapshot } = require('../services/health');
-const { isChatMuted, getChatbotMode, setChatbotMode, setChatMuted, setOwnerLabel, getOwnerLabel, getOwnerConversationStats, getExistingConversations } = require('../services/firebase');
+const { isChatMuted, getChatbotMode, setChatbotMode, setChatMuted, setOwnerLabel, getOwnerLabel, getOwnerConversationStats, getExistingConversations, getMutedChatEntries } = require('../services/firebase');
 const { updateAssistantProfileStatus, readAssistantProfileStatus } = require('../utils/profileStatus');
 
 module.exports = function createAdministration({
@@ -18,7 +19,7 @@ module.exports = function createAdministration({
   canRecallStored, canRecall, firstTime
 }) {
   // Controles de mensajes de lenguaje natural, exclusivamente para el propietario verificado.
-  async function applyMessagePolicy(action,sock,message,{group=false}={}){
+  async function applyMessagePolicy(action,sock,message,{group=false,contacts}={}){
    const jid=message.key.remoteJid;
    if(action==='status'){
     const mode=await getChatbotMode();
@@ -26,8 +27,8 @@ module.exports = function createAdministration({
    }
    if(action==='mute'||action==='unmute'){
     if(group)return 'Para silenciar un chat concreto, escribe @Nexus silencia este chat dentro del chat privado correspondiente.';
-    if(await setChatMuted(jid,action==='mute')===false)return 'No pude confirmar el cambio de silencio.';
-    const name=jid;return action==='mute'?'🔇 Respuestas y memoria automáticas pausadas en '+name+'. Se conserva la invocación manual @Nexus.':'🔊 Silencio del propietario retirado en '+name+'. Se respeta el modo global y la privacidad del chat.';
+    if(await setChatMuted(jid,action==='mute',action==='mute'?muteContact(message.key,contacts):undefined)===false)return 'No pude confirmar el cambio de silencio.';
+    const name=jid;return action==='mute'?'🔇 Respuestas y memoria automáticas pausadas en '+name+'. También se pausa la invocación manual @Nexus.':'🔊 Silencio del propietario retirado en '+name+'. Se respeta el modo global y la privacidad del chat.';
    }
    const mode=await setChatbotMode(action);
    await updateAssistantProfileStatus(sock,mode!=='off',logger,true);
@@ -115,7 +116,7 @@ module.exports = function createAdministration({
       await sendReaction(sock, message, '✅');
       if (command === '#on') {
         try {
-          await reply(formatNexusActivation(mode));
+          await reply(await activationWithMuted(mode, getMutedChatEntries, session.contactNames));
         } catch {
           logger.warn('[NWA] Nexus está activo. No se pudo enviar el mensaje de confirmación.');
         }

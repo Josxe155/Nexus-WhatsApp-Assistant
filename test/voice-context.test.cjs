@@ -113,7 +113,7 @@ test('Firebase memory blocks muted or global-off chats and rejects stale in-flig
  const db={ref:name=>({
  get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),
  set:async v=>values.set(name,v),remove:async()=>values.delete(name),
- update:async entries=>{for(const key of Object.keys(entries))values.delete(name+'/'+key)}
+ update:async entries=>{for(const [key,value] of Object.entries(entries))if(value===null)values.delete(name+'/'+key);else values.set(name+'/'+key,value)}
  })};
  const doc={get:async()=>{calls.push('read');return {exists:false}},set:async()=>calls.push('write')};
  const firestore=()=>({collection:()=>({doc:()=>doc})});
@@ -184,7 +184,7 @@ test('máximo dos trabajos de IA concurrentes sin compartir conversación',async
 test('privacidad del interlocutor pausa memoria sin eliminarla ni anular mute del dueño', async()=>{
  const values=new Map([['nexus/chatbot/enabled/global',true]]);
  const db={ref:name=>({get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),set:async v=>values.set(name,v),remove:async()=>values.delete(name),
- update:async entries=>{for(const key of Object.keys(entries))values.delete(name+'/'+key)}})};
+ update:async entries=>{for(const [key,value] of Object.entries(entries))if(value===null)values.delete(name+'/'+key);else values.set(name+'/'+key,value)}})};
  const firestore=()=>({});const admin={initializeApp:()=>({}),credential:{cert:()=>({})},database:()=>db,firestore};
  const api=stubLoad('services/firebase.js',{'firebase-admin':admin,'../config':{FIREBASE:{DATABASE_URL:'https://example.invalid',SERVICE_ACCOUNT:{project_id:'test',client_email:'test@example.invalid',private_key:'fake'}}}});
  await api.initializeFirebase();
@@ -302,7 +302,7 @@ test('Firebase estadísticas del owner respeta silencio, privacidad y modo apaga
  const db={ref:name=>({
   get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),
   set:async v=>values.set(name,v),remove:async()=>values.delete(name),
- update:async entries=>{for(const key of Object.keys(entries))values.delete(name+'/'+key)},
+ update:async entries=>{for(const [key,value] of Object.entries(entries))if(value===null)values.delete(name+'/'+key);else values.set(name+'/'+key,value)},
   transaction:async update=>{const result=update(values.get(name));if(result===undefined)return {committed:false};values.set(name,result);return {committed:true}}
  })};
  const admin={initializeApp:()=>({}),credential:{cert:()=>({})},database:()=>db,firestore:()=>({})};
@@ -327,9 +327,9 @@ test('Firebase estadísticas del owner respeta silencio, privacidad y modo apaga
  assert.equal(Object.values(await api.getOwnerConversationStats())[0].count,2);
 });
 
-test('@Nexus con mute no lee ni guarda historial y la pausa de privacidad lo bloquea',async()=>{
+test('@Nexus con modo apagado no usa historial y el silencio del chat lo bloquea',async()=>{
  let pause=false,inferences=0;
- const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>null,isChatMuted:async()=>true,isManualInvocationPaused:async()=>pause,getHistory:async()=>{throw Error('no leer historial')},saveHistory:async()=>{throw Error('no guardar historial')}}});
+ const engine=stubLoad('services/nwa-chatbot.js',{'./firebase':{memoryToken:async()=>null,isChatMuted:async()=>pause,isManualInvocationPaused:async()=>pause,getHistory:async()=>{throw Error('no leer historial')},saveHistory:async()=>{throw Error('no guardar historial')}}});
  const jid='123@s.whatsapp.net',msg={key:{remoteJid:jid},message:{conversation:'@Nexus hola'}};
  const options={manualInvocation:true,mentionInvocation:true,loadIntelligence:async()=>({responderTextoConIA:async()=>{inferences++;return 'hola'}}),loadFiles:async()=>({prepararContenidoUsuario:async()=>({tipo:'texto',texto:'@Nexus hola'})})};
  assert.equal(await engine.respond(jid,jid,msg,null,'hola',null,options),'hola');

@@ -50,7 +50,7 @@ Nexus conversa en privado. Puede responder en texto o con notas de voz, analizar
 | Comando | Qué hace |
 | --- | --- |
 | `#chat <mensaje>` | Envía una consulta privada. `#chat` muestra la ayuda. |
-| `@Nexus <mensaje>` | Solicita una respuesta puntual de texto, incluso con respuestas automáticas apagadas. Se aplican la privacidad y la protección antispam. |
+| `@Nexus <mensaje>` | Solicita una respuesta puntual de texto, incluso con respuestas automáticas apagadas. Respeta el silencio del propietario, la privacidad y la protección antispam. |
 | `#resumir` · `#traducir` · `#explicar` · `#corregir` | Procesa el texto que sigue al comando. |
 | `#medios` · `#actividad` · `#quien` · `#recado <texto>` | Consulta medios recientes, actividad o identidad del propietario, o envía un recado explícito. |
 | `#on` / `#off` | Reactiva el último modo guardado o apaga las respuestas automáticas. Solo el propietario. |
@@ -59,7 +59,7 @@ Nexus conversa en privado. Puede responder en texto o con notas de voz, analizar
 | `#privacidad off` / `#privacidad on` | Pausa las respuestas y el uso futuro de memoria en ese chat, o retira esa pausa. |
 | `#estado` / `#ayuda` | Consulta el estado del chat o los comandos de Nexus. |
 
-Los controles de activación, silencio y voz reaccionan con ✅ si funcionan o ❌ si fallan. **`#on` también envía un mensaje con el último modo activo**, 🎙️ **Voz** o 💬 **Texto**. Si todavía no hay modo guardado, usa texto. Los demás comandos del chatbot pueden mostrar ⚠️ cuando se detecta un fallo.
+Los controles de activación, silencio y voz reaccionan con ✅ si funcionan o ❌ si fallan. **`#on` también envía un mensaje con el último modo activo**, 🎙️ **Voz** o 💬 **Texto**. Si todavía no hay modo guardado, usa texto. El aviso incluye los contactos silenciados por el propietario cuando se entrega al chat personal del dueño o a su registro administrativo verificado. Nexus usa el nombre guardado que WhatsApp haya sincronizado y muestra el número con prefijo internacional cuando está disponible. Los silencios anteriores sin datos de identificación se cuentan por separado. `#unmute` retira el contacto de la lista. Los demás comandos del chatbot pueden mostrar ⚠️ cuando se detecta un fallo.
 
 Nexus agrupa ráfagas de mensajes privados por chat. Los adaptadores de texto y visión usan Groq, Gemini y OpenRouter según disponibilidad. Las notas de voz usan Google TTS y FFmpeg. Las cuotas, los modelos habilitados y el acceso dependen de cada proveedor. Para consultar los servicios que intervienen en cada tipo de contenido, revisa [los adaptadores](src/apis/) y [la preparación de adjuntos](src/modulos/archivos.js).
 

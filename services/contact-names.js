@@ -15,15 +15,21 @@ function createContactNames({max=512}={}){
   for(const c of contacts){
    if(!c||!Object.hasOwn(c,'name'))continue; // notify/pushName no significa nombre guardado.
    const name=cleanName(c.name);
-   const ids=[c.id,c.lid,c.phoneNumber].map(bare).filter(valid);
+   const phone=typeof c.phoneNumber==='string'&&/^\+?[1-9]\d{6,14}$/.test(c.phoneNumber)
+      ? c.phoneNumber.replace(/^\+/, '')+'@s.whatsapp.net' : c.phoneNumber;
+   const ids=[...new Set([c.id,c.lid,phone].map(bare).filter(valid))];
    for(const id of ids){
     names.delete(id);
-    if(name)names.set(id,name);
+    if(name)names.set(id,{name,ids});
     if(names.size>max)names.delete(names.keys().next().value);
    }
   }
  }
- function lookup(...ids){for(const id of ids.map(bare))if(valid(id)&&names.has(id))return names.get(id);return null;}
- return {observe,lookup};
+ function lookup(...ids){for(const id of ids.map(bare))if(valid(id)&&names.has(id))return names.get(id).name;return null;}
+ function relatedIds(...ids){
+  const validIds=ids.map(bare).filter(valid);
+  return [...new Set(validIds.flatMap(id=>[id,...(names.get(id)?.ids||[])]))];
+ }
+ return {observe,lookup,relatedIds,knownIds:()=>[...names.keys()]};
 }
 module.exports={createContactNames,cleanName};

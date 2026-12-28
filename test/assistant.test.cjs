@@ -207,9 +207,9 @@ test('help y ayuda muestran utilidades de IA sin comandos de stickers y respetan
  }
 });
 
-test('invocación literal atraviesa mute, pero no privacidad o pausa antispam',async()=>{
+test('invocación literal funciona con modo apagado y respeta las pausas del chat',async()=>{
  let protectedPause=false;let changes=0;const prompts=[];
- const plugin=loadAssistant({isChatbotEnabled:async()=>false,isChatMuted:async()=>true,isManualInvocationPaused:async()=>protectedPause,setChatbotEnabled:async()=>changes++},{askText:async(_c,_s,p)=>{prompts.push(p);return 'respuesta puntual'}});
+ const plugin=loadAssistant({isChatbotEnabled:async()=>false,isChatMuted:async()=>protectedPause,isManualInvocationPaused:async()=>protectedPause,setChatbotEnabled:async()=>changes++},{askText:async(_c,_s,p)=>{prompts.push(p);return 'respuesta puntual'}});
  const dm=ctx('@nExUs, hola');await dm.run(plugin);assert.equal(dm.replies[0],'respuesta puntual');assert.deepEqual(prompts,['hola']);assert.equal(changes,0);
  const called=ctx('@Nexus');await called.run(plugin);assert.match(called.replies[0],/Aquí estoy/);
  const normal=ctx('hola');await normal.run(plugin);assert.equal(normal.replies.length,0);

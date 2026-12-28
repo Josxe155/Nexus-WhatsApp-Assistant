@@ -40,7 +40,7 @@ function help(owner=false) {
     '╰─ _Ayuda del chatbot_',
     '',
     '*CONVERSACIÓN Y HERRAMIENTAS*',
-    '› *@Nexus <mensaje>* — Consulta puntual incluso con respuestas automáticas apagadas o silenciadas; respeta privacidad y antispam.',
+    '› *@Nexus <mensaje>* — Consulta puntual incluso con el modo global apagado. Respeta el silencio, la privacidad y el antispam.',
     '› *#chat <mensaje>* — Conversar con Nexus.',
     '› *#resumir* / *#explicar* — Resumir o explicar un texto.',
     '› *#traducir* / *#corregir* — Traducir o corregir un texto.',
@@ -84,7 +84,7 @@ function help(owner=false) {
   return lines.join('\n');
 }
 
-async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false,mentionInvocation=false,selfChat=false,liveAction=true,reminderService,canRecall=()=>false,registerSent=()=>{},notifyOwner=async()=>false,onTolerance=async()=>{},resolveOwnerDestination=null,lookupSavedName=()=>null,readSyncedContext=()=>[]}={}) {
+async function handler(message, sock, reply, isGroup, body, owner, batchMessages, showTyping, {manualInvocation=false,mentionInvocation=false,selfChat=false,liveAction=true,reminderService,canRecall=()=>false,registerSent=()=>{},notifyOwner=async()=>false,onTolerance=async()=>{},resolveOwnerDestination=null,lookupSavedName=()=>null,activateReply=null,mutedContact=()=>undefined,readSyncedContext=()=>[]}={}) {
   if (isGroup || !privateChat(message)) return;
   const chatId = message.key.remoteJid;
   mentionInvocation=mentionInvocation||isNexusMention(body);
@@ -108,14 +108,17 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
     logger.info('[NWA] Modo global: '+(enabled?'activado':'apagado'));
     await updateAssistantProfileStatus(sock, enabled, logger, true);
     await sendReaction(sock, message, '✅');
-    if (enabled) return reply(formatNexusActivation(mode), { skipTyping: true, informational: true });
+    if (enabled) {
+      const options = { skipTyping: true, informational: true };
+      return activateReply ? activateReply(mode, options) : reply(formatNexusActivation(mode), options);
+    }
     return;
   }
 
   if (cmd === '#mute' || cmd === '#unmute') {
     if (!owner) return sendReaction(sock, message, '❌');
     const muted = cmd === '#mute';
-    if (await setChatMuted(chatId, muted) === false) return sendReaction(sock, message, '❌');
+    if (await setChatMuted(chatId, muted, muted ? mutedContact(message.key) : undefined) === false) return sendReaction(sock, message, '❌');
     logger.info('[NWA] Chat privado: '+(muted?'silenciado, memoria pausada':'habilitado'));
     return sendReaction(sock, message, '✅');
   }
@@ -154,7 +157,7 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
       `› Chatbot global: ${mode === 'voice' ? 'Solo voz 🔊' : enabled ? 'Solo texto ✅' : 'Desactivado ⏸️'}`,
       `› Este chat: ${muted ? 'Silenciado 🔇' : 'Habilitado 🔊'}`,
       `› Chat automático: ${muted ? 'Pausado en este chat 🔇' : enabled ? 'Activo en este chat ✅' : 'Inactivo ❌'}`,
-      `› @Nexus manual: ${manualBlocked?'Pausado por privacidad o antispam':'Disponible incluso con #mute'}`,
+      `› @Nexus manual: ${manualBlocked? 'Pausado en este chat' : 'Disponible'}`,
       `› Memoria: ${enabled&&!muted?'Activa':'Pausada'}`,
     ].join('\n'));
   }
