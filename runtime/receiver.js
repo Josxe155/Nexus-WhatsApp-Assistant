@@ -1,6 +1,7 @@
 'use strict';
 
 const logger = require('../utils/logger');
+const { getSetting } = require('../config/settings');
 const { recentChatCandidates } = require('../services/owner-conversations');
 const { recordExistingConversations, memoryToken } = require('../services/firebase');
 const { rememberSoundSticker } = require('../utils/soundSticker');
@@ -21,7 +22,7 @@ module.exports = function createReceiver({
     });
 
     const observeExisting=(chats=[],messages=[])=>{
-      if(currentSock!==state.session.sock)return;
+      if(currentSock!==state.session.sock||getSetting('private')===false)return;
       const rows=recentChatCandidates(chats,messages,currentSock).filter(row=>{
         const key=row.ids[0],last=session.existingSeen.get(key);
         if(last&&Date.now()-last<15*60_000)return false;
@@ -42,7 +43,7 @@ module.exports = function createReceiver({
       const { INITIAL_BOOTSTRAP, RECENT } = proto.HistorySync.HistorySyncType;
       if (syncType !== INITIAL_BOOTSTRAP && syncType !== RECENT) return;
       observeExisting(chats,messages);
-      if(typeof memoryToken==='function')void session.syncedContext.observe(messages,currentSock,{memoryToken}).catch(()=>logger.warn('[NWA] Contexto reciente de WhatsApp no disponible.'));
+      if(getSetting('private')!==false&&typeof memoryToken==='function')void session.syncedContext.observe(messages,currentSock,{memoryToken}).catch(()=>logger.warn('[NWA] Contexto reciente de WhatsApp no disponible.'));
       // Baileys puede entregar un mensaje nuevo solo en el historial si coincide con un upsert en el búfer.
       const since = Math.max(session.startedAt, Math.floor(Date.now() / 1000) - STARTUP_GRACE_S);
       return handleCommandBatch(messages, session, since);

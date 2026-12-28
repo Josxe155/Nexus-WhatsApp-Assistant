@@ -65,6 +65,8 @@ function help(owner=false) {
     '› *#voz on* / *#voz off* — Solo audio / volver a texto.',
     '› *#mute* / *#unmute* — Silenciar o reactivar el chat.',
     '› *#diagnostico* / *#perfil* / *#bio* — Salud, perfil y biografía.',
+    '› *#grupos on/off* / *#privado on/off* / *#limite on/off* — Accesos y límites.',
+    '› *#listagrupos* / *#permitir* / *#quitar* — Administrar acceso a grupos (sin IA).',
     '› *#registro* — Vincular tu grupo administrativo exclusivo.',
     '› *#ayudaregistro* / *#etiqueta* — Ayuda del registro y etiquetas privadas.',
     '› *#conversaciones* — Tus chats más frecuentes; solo en el registro privado.',

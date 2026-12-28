@@ -13,6 +13,7 @@ const BACKUP = SETTINGS_FILE + '.bak';
 function validate(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
       !['groups', 'private', 'rateLimit'].every(key => typeof data[key] === 'boolean') ||
+      (data.stickerPrivate !== undefined && typeof data.stickerPrivate !== 'boolean') ||
       (data.restrictGroups !== undefined && typeof data.restrictGroups !== 'boolean') ||
       !Array.isArray(data.allowedGroups) ||
       !data.allowedGroups.every(id => typeof id === 'string' && id.endsWith('@g.us'))) {
@@ -70,6 +71,7 @@ function save(next) {
 }
 
 function getSetting(name) {
+  if (name === 'stickerPrivate') return settings.stickerPrivate ?? settings.private;
   return settings[name];
 }
 
@@ -94,7 +96,7 @@ function allowAllGroups() {
 }
 
 function isChatAllowed(isGroup, chatId) {
-  if (!isGroup) return settings.private !== false;
+  if (!isGroup) return getSetting('stickerPrivate') !== false;
   if (settings.groups === false) return false;
   return (!settings.restrictGroups && !settings.allowedGroups.length) || settings.allowedGroups.includes(chatId);
 }

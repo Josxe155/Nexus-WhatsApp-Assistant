@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, immediateSends = false, stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
+async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, nexusPrivate = true, immediateSends = false, stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -79,7 +79,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
     pino: () => ({}),
     'qrcode-terminal': {},
     './config': { PAIRING_NUMBER: '' },
-    './config/settings': { isChatAllowed: () => allowed, getSetting: key => key === 'rateLimit' ? stickerLimits : allowed },
+    './config/settings': { isChatAllowed: () => allowed, getSetting: key => key === 'rateLimit' ? stickerLimits : key === 'private' ? nexusPrivate : allowed },
     './config/owner': { OWNERS: [], isOwnerMessage: () => false },
     './utils/baileys': { loadBaileys: async () => baileys },
     './utils/common': require('../utils/common'),
@@ -781,4 +781,16 @@ test('cinco stickers entre privado y grupo agotan el mismo cupo aunque cambie el
   assert.equal(bot.handled.length,5);
   assert.match(bot.sent.at(-1).content.text,/5 por minuto/);
   assert.equal(new Set(bot.limitChecks.map(check=>check.id)).size,1);
+});
+
+test('activar los stickers en privado no abre un chatbot privado previamente desactivado', async()=>{
+  const bot=await startBot(noop,{allowed:true,nexusPrivate:false,chatbotEnabled:true,stickerLimits:true});
+  for (const text of ['hola','#chat hola','#voz','#sticker']) {
+    const m=message('independent-'+text,'1007654321@s.whatsapp.net');
+    m.message={conversation:text};
+    await bot.deliver('notify',m);
+  }
+  assert.deepEqual(bot.aiHandled,[]);
+  assert.deepEqual(bot.handled.map(key=>key.id),['independent-#sticker']);
+  assert.equal(bot.limitChecks.length,1);
 });

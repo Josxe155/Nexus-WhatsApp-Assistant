@@ -61,8 +61,14 @@ module.exports = function createMessages({
   function limitId(key, senderId) {
     const phone = [key?.participantAlt, key?.remoteJidAlt, key?.senderPn, senderId]
       .find((jid) => typeof jid === 'string' && jid.endsWith('@s.whatsapp.net'));
-    const mapped = !phone && senderId.endsWith('@lid') && mappedNumber(senderId);
-    return (phone || (mapped ? mapped + '@s.whatsapp.net' : senderId)).replace(/:\d+@/, '@');
+    return (phone || senderId).replace(/:\d+@/, '@');
+  }
+
+  function stickerCreatorId(key, senderId) {
+    if (key.fromMe) return 'linked-account';
+    const jid = limitId(key, senderId);
+    const phone = jid.endsWith('@lid') && mappedNumber(jid);
+    return phone ? phone + '@s.whatsapp.net' : jid;
   }
 
   async function handleMessage(message, session, live = false, countRecent = false) {
@@ -79,7 +85,7 @@ module.exports = function createMessages({
       // El registro de actividad nunca debe retrasar la llegada a la cola de IA.
       if(live)void observeOwner(message).catch(()=>logger.warn('No se pudo guardar la última actividad del propietario.'));
       // Estadística explícitamente solicitada por el dueño. Nunca se usa para responder a terceros.
-      if(session===state.session&&session.connected){
+      if(session===state.session&&session.connected&&getSetting('private')!==false){
         const event=ownerConversationEvent(message,session.sock,{body,media:hasAssistantMedia(message),quotedBot:isNexusQuote(message,session.sock,chatId)});
         if(event&&typeof recordOwnerConversation==='function'){
           session.statsQueue=session.statsQueue.catch(()=>{}).then(async()=>{
@@ -160,7 +166,8 @@ module.exports = function createMessages({
       : '[Comando] ' + (plugin.command || 'plugin');
     // Los controles de silencio de la IA no desactivan stickers ni menú.
     const chatbot = plugin === assistantPlugin || plugin.command === '#voz';
-    if (chatbot && !automaticAssistant) {
+    if (chatbot && !owner && getSetting('private') === false) return;
+    if ((!automaticAssistant&&plugin===assistantPlugin) || plugin.command === '#voz') {
       try {
         const muted = await isChatMuted(chatId);
         if (muted && cmd!=='#privacidad' && !(owner && ['#on', '#off', '#unmute', '#estado', '#bio', '#voz', '#tts', '#diagnostico', '#perfil'].includes(cmd))) return;
@@ -243,7 +250,7 @@ module.exports = function createMessages({
     let finishSticker;
     if (creator) {
       // En mensajes propios remoteJid identifica al destinatario, no al creador.
-      const creatorId = fromMe ? 'linked-account' : limitId(message.key, senderId);
+      const creatorId = stickerCreatorId(message.key, senderId);
       const checkLimit = () => checkRateLimit(creatorId, {
         chatId,
         isGroup,
@@ -272,7 +279,8 @@ module.exports = function createMessages({
 
     try {
       const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids),readSyncedContext:(jid,token)=>session===state.session?session.syncedContext.read(jid,token):[]}));
-      delivered = (await (owner && !chatbot ? runWithPriority(run) : run())) === true;
+      if (plugin === assistantPlugin) await run();
+      else delivered = (await (owner ? runWithPriority(run) : run())) === true;
     } catch (e) {
       result = 'error';
     } finally {

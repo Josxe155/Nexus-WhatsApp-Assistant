@@ -65,7 +65,7 @@ function groupsText() {
 }
 
 function privateText() {
-  return getSetting('private') === false ? 'Solo el dueño · Privados desactivados' : 'Todos los usuarios';
+  return getSetting('stickerPrivate') === false ? 'Solo el dueño · Privados desactivados' : 'Todos los usuarios';
 }
 
 function linksText() {

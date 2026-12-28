@@ -88,3 +88,17 @@ test('cuotas móviles por persona, reservas concurrentes, entregas fallidas y ap
   now=10000000+3600000+5500;
   assert.equal(check().limited,false);
 });
+
+test('los permisos y cuotas del creador conservan el ajuste privado previo de Nexus', async t => {
+  const {settings,run}=sandbox(t);
+  for (const previous of [false,true]) {
+    settings.setSetting('private', previous);
+    for (const mode of ['on','off']) {
+      await run('#privado '+mode);
+      await run('#grupos '+mode);
+      await run('#limites '+mode);
+      assert.equal(settings.isChatAllowed(false),mode==='on');
+      assert.equal(settings.getSetting('private'),previous);
+    }
+  }
+});

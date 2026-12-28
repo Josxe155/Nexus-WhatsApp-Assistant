@@ -7,7 +7,7 @@ const { STICKER_LIMIT_TEXT } = require('../utils/rateLimit');
 
 const OPTIONS = {
   '#privado': {
-    key: 'private',
+    key: 'stickerPrivate',
     name: 'stickers en privado',
     on: '*✅ Stickers privados activados*\n\nLos usuarios pueden crear stickers en privado.',
     off: '*✅ Stickers privados desactivados*\n\nLos usuarios no podrán utilizar el creador en privado. Como dueño, puedes seguir utilizándolo.',
