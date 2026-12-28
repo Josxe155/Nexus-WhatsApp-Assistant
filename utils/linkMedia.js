@@ -1,7 +1,7 @@
 'use strict';
 
 // Descargas de stickers desde publicaciones públicas de Instagram mediante instaloader.
-// Los enlaces externos se limitan a publicaciones públicas de Instagram.
+const { imageSticker, isImageUrl } = require('./imageLink');
 const { execFile } = require('child_process');
 const { existsSync } = require('fs');
 const fsp = require('fs/promises');
@@ -16,11 +16,11 @@ const CROPDETECT_TIMEOUT_MS = 30 * 1000;
 const BORDER_MIN_PX = 8;
 const TOP_BIAS = 0.2;
 const INSTAGRAM_HOSTS = ['instagram.com', 'instagr.am'];
-const SITES_TEXT = 'Instagram';
+const SITES_TEXT = 'Instagram o un enlace HTTPS directo a una imagen JPG, PNG o WebP';
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const IG_SHORTCODE_RE = /\/(?:p|reels?|tv)\/([A-Za-z0-9_-]{5,})/;
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp']);
-const MISSING_MSG = '*⚙️ Descargas de enlaces no disponibles*\n\nSolo se admiten publicaciones públicas de Instagram.';
+const MISSING_MSG = '*⚙️ Descargas de enlaces no disponibles*\n\nUsa una publicación pública de Instagram o un enlace HTTPS directo a una imagen JPG, PNG o WebP.';
 const IG_MISSING_MSG = '*⚙️ Descargas de Instagram no disponibles*\n\nFalta instalar instaloader en el bot.';
 const DOWNLOAD_TIMEOUT_MSG = '*❌ Tiempo de descarga agotado*\n\nEl enlace tardó demasiado en descargarse. Prueba con otro.';
 const VIDEO_TOO_BIG_MSG = '*⚠️ Límite de tamaño del video excedido*\n\nEl video supera el límite de *50 MB*.';
@@ -46,12 +46,16 @@ function run(runner, bin, args, timeout) {
 
 function hostMatches(url, hosts) {
   let host;
-  try { host = new URL(url).hostname.toLowerCase(); } catch { return false; }
+  try {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.port) return false;
+    host = parsed.hostname.toLowerCase();
+  } catch { return false; }
   return hosts.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
 function isInstagramLink(url) { return hostMatches(url, INSTAGRAM_HOSTS); }
-function isAllowedLink(url) { return isInstagramLink(url); }
+function isAllowedLink(url) { return isInstagramLink(url) || isImageUrl(url); }
 function findLink(text) {
   const match = String(text || '').match(URL_RE);
   return match ? match[0] : null;
@@ -70,7 +74,7 @@ function instaloaderPath() {
 }
 
 async function missingToolMsg(url) {
-  if (!isInstagramLink(url)) return MISSING_MSG;
+  if (!isInstagramLink(url)) return isImageUrl(url) ? null : MISSING_MSG;
   if (instaloaderMissing && Date.now() - lastCheck >= RECHECK_MS) {
     lastCheck = Date.now();
     await new Promise((resolve) => execFile(instaloaderPath(), ['--version'], { timeout: 30 * 1000 }, (err) => {
@@ -81,10 +85,11 @@ async function missingToolMsg(url) {
   return instaloaderMissing ? IG_MISSING_MSG : null;
 }
 
-async function downloadLink(url) {
+async function downloadLink(url, full = false) {
   if (!/^https?:\/\//i.test(url)) throw Object.assign(new Error('link inválido'), { userMsg: '*⚠️ Enlace inválido*\n\nComprueba que el enlace esté escrito correctamente.' });
   if (!isAllowedLink(url)) throw Object.assign(new Error(`sitio no permitido: ${url}`), { userMsg: `*⚠️ Sitio no permitido*\n\nUtiliza una publicación de ${SITES_TEXT}.` });
-  return downloadInstagram(url);
+  if (isInstagramLink(url)) return downloadInstagram(url);
+  return { webp: await imageSticker(url, full), isVideo: false };
 }
 
 /** Código del post (/p/, /reel/, /tv/). Los links /share/ se siguen hasta el post. */
@@ -93,8 +98,18 @@ async function instagramShortcode(url) {
   let m = pathname.match(IG_SHORTCODE_RE);
   if (!m && pathname.startsWith('/share/')) {
     try {
-      const res = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(15 * 1000) });
-      m = new URL(res.url).pathname.match(IG_SHORTCODE_RE);
+      const signal = AbortSignal.timeout(15000);
+      let current = new URL(url);
+      current.protocol = 'https:';
+      for (let hop = 0; hop < 4; hop++) {
+        const res = await fetch(current, { method: 'HEAD', redirect: 'manual', signal });
+        const location = res.headers.get('location');
+        if (!location || res.status < 300 || res.status >= 400) break;
+        current = new URL(location, current);
+        if (current.protocol !== 'https:' || !isInstagramLink(current)) break;
+        m = current.pathname.match(IG_SHORTCODE_RE);
+        if (m) break;
+      }
     } catch {}
   }
   return m ? m[1] : null;

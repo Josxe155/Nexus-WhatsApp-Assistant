@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
+async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -83,7 +83,7 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
     './config/owner': { OWNERS: [], isOwnerMessage: () => false },
     './utils/baileys': { loadBaileys: async () => baileys },
     './utils/common': require('../utils/common'),
-    './utils/ffmpegQueue': { installFluentFfmpegQueue: noop },
+    './utils/ffmpegQueue': { runWithPriority: fn => fn() },
     './utils/groupCache': require('../utils/groupCache'),
     './utils/linkMedia': { findLink: () => false },
     './utils/logger': { info: msg => infos.push(msg), warn: noop, error: msg => errors.push(msg) },
@@ -140,19 +140,29 @@ async function startBot(onCommand = noop, { linked = true, pairingNumber, reques
       handler: assistantHandler || (msg => aiHandled.push(msg.key.id)),
     },
   };
-  vm.runInNewContext(indexSource, {
+  const sandbox = {
     __dirname: root,
     require(id) {
+      if (id.startsWith('./runtime/')) {
+        const filename = path.join(root, id + '.js');
+        const mod = { exports: {} };
+        vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+          ...sandbox, __dirname: path.dirname(filename), module: mod,
+          require: dep => sandbox.require(dep.replace(/^\.\.\//, './')),
+        }, { filename });
+        return mod.exports;
+      }
       if (id.startsWith('./plugins/')) return id === './plugins/stickers' ? plugin : (modules[id] || {});
       if (!Object.hasOwn(modules, id)) throw new Error(`Dependencia sin simular: ${id}`);
       return modules[id];
     },
     Date: class extends Date { static now() { return now; } },
-    process: { env: pairingNumber ? { PAIRING_NUMBER: pairingNumber } : {}, on: noop, platform: 'linux' },
+    process: { env: { PAIRING_NUMBER: pairingNumber, BOT_DEBUG_RECEIVE: debug ? '1' : '0' }, on: noop, platform: 'linux' },
     console: { log: msg => output.push(msg) },
     setTimeout(fn, ms) { timers.push({ fn, ms }); if (ms === 2000 || ms === 3000) queueMicrotask(fn); else reconnect = fn; return 1; },
     clearTimeout: noop,
-  }, { filename: 'index.js' });
+  };
+  vm.runInNewContext(indexSource, sandbox, { filename: 'index.js' });
   await idle();
   function checkConnection() {
     assert.deepEqual(errors, []);
@@ -506,7 +516,8 @@ test('@Nexus funciona en privado incluso con respuestas automáticas apagadas, s
 
 test('ventana móvil absorbe mensajes cada 1.9 segundos y cancela temporizadores anteriores',async()=>{
  let now=0, timers=[];const session={assistantBatches:new Map()};
- const source=indexSource.slice(indexSource.indexOf('function collectAssistantBatch'),indexSource.indexOf('async function withConnectedSocket'));
+ const code=fs.readFileSync(path.join(root,'runtime/messages.js'),'utf8');
+ const source=code.slice(code.indexOf('function collectAssistantBatch'),code.indexOf('const COOLDOWN_RETRIES'));
  const collect=vm.runInNewContext(source+'; collectAssistantBatch',{Date:{now:()=>now},setTimeout:(fn,ms)=>{const t={fn,at:now+ms};timers.push(t);return t;},clearTimeout:t=>{t.cancelled=true;}});
  let resolved=false;const promise=collect(session,'chat',{},'uno');promise.then(()=>resolved=true);
  now=1900;collect(session,'chat',{},'dos');
@@ -696,4 +707,15 @@ test('el control natural de silencio respeta al propietario incluso para una exc
  await bot.deliver('notify',msg('protected-unmute','@Nexus reactiva este chat'));
  assert.deepEqual(bot.controlEvents,[[jid,true],[jid,false]]);
  assert.ok(bot.sent.every(x=>x.jid===group));assert.equal(bot.aiHandled.length,0);
+});
+
+test('la depuración registra volumen y duración sin texto, identificadores ni parámetros', async () => {
+  const bot = await startBot(noop, {debug:true});
+  const command = message('id-privado');
+  command.message.conversation = '#s texto-confidencial';
+  await bot.deliver('notify', command);
+  const logs = bot.infos.join('\n');
+  assert.match(logs, /Recepción notify: 1/);
+  assert.match(logs, /\[Comando\] #s \| completado \| \d+ ms/);
+  for (const value of [firstChat, 'id-privado', 'texto-confidencial']) assert.ok(!logs.includes(value));
 });

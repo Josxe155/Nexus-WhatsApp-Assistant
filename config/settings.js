@@ -8,21 +8,64 @@ const DEFAULTS = {
   stickerSeconds: STICKER_SECONDS.owner, longForAll: false,
 };
 
-function load() {
+const BACKUP = SETTINGS_FILE + '.bak';
+
+function validate(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data) ||
+      !['groups', 'private', 'rateLimit'].every(key => typeof data[key] === 'boolean') ||
+      !Array.isArray(data.allowedGroups) ||
+      !data.allowedGroups.every(id => typeof id === 'string' && id.endsWith('@g.us'))) {
+    throw new Error('Ajustes de acceso inválidos');
+  }
+  return { ...DEFAULTS, ...data };
+}
+
+function writeAtomic(file, value) {
+  const temp = file + '.' + process.pid + '.tmp';
   try {
-    const data = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
-    const merged = { ...DEFAULTS, ...(data && typeof data === 'object' ? data : {}) };
-    if (!Array.isArray(merged.allowedGroups)) merged.allowedGroups = [];
-    return merged;
-  } catch {
-    return { ...DEFAULTS, allowedGroups: [] };
+    fs.writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
   }
 }
 
-const settings = load();
+function load() {
+  let missing = 0;
+  for (const file of [SETTINGS_FILE, BACKUP]) {
+    let value;
+    try {
+      value = validate(JSON.parse(fs.readFileSync(file, 'utf8')));
+    } catch (error) {
+      if (error.code === 'ENOENT') missing++;
+      continue;
+    }
+    if (file === BACKUP) console.warn('[Ajustes] Recuperando copia de seguridad.');
+    try {
+      writeAtomic(file === BACKUP ? SETTINGS_FILE : BACKUP, value);
+    } catch {
+      console.warn('[Ajustes] No se pudo sincronizar la copia de seguridad.');
+    }
+    return value;
+  }
+  if (missing === 2) return { ...DEFAULTS, allowedGroups: [] };
+  console.warn('[Ajustes] Configuración dañada. Acceso restringido hasta su reparación.');
+  return { ...DEFAULTS, groups: false, private: false, rateLimit: true, allowedGroups: [] };
+}
 
-function save() {
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+let settings = load();
+
+function save(next) {
+  const validated = validate(next);
+  writeAtomic(SETTINGS_FILE, validated);
+  settings = validated;
+  try {
+    writeAtomic(BACKUP, validated);
+  } catch {
+    // Una copia antigua podría reabrir permisos revocados.
+    fs.rmSync(BACKUP, { force: true });
+    console.warn('[Ajustes] Cambios guardados sin copia de seguridad.');
+  }
 }
 
 function getSetting(name) {
@@ -30,22 +73,18 @@ function getSetting(name) {
 }
 
 function setSetting(name, value) {
-  settings[name] = value;
-  save();
+  save({ ...settings, [name]: value });
 }
 
 function allowGroup(id) {
   if (settings.allowedGroups.includes(id)) return false;
-  settings.allowedGroups.push(id);
-  save();
+  setSetting('allowedGroups', [...settings.allowedGroups, id]);
   return true;
 }
 
 function removeGroup(id) {
-  const i = settings.allowedGroups.indexOf(id);
-  if (i < 0) return false;
-  settings.allowedGroups.splice(i, 1);
-  save();
+  if (!settings.allowedGroups.includes(id)) return false;
+  setSetting('allowedGroups', settings.allowedGroups.filter(group => group !== id));
   return true;
 }
 

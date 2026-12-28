@@ -30,7 +30,7 @@ function setup() {
   };
   const create=()=>createReminderService(deps);
   const service=create();
-  return { service,create,sent, rows:()=>clone(current), time:ms=>clock=ms,
+  return { deps,service,create,sent, rows:()=>clone(current), time:ms=>clock=ms,
     enable:v=>enabled=v,mute:jid=>muted.add(jid),unmute:jid=>muted.delete(jid), fail:()=>sendError=true,
     async schedule(chatId=JID,id='m1',text='recuérdame estudiar en 2 minutos'){
       return service.handle({chatId,text,messageId:id});
@@ -87,7 +87,7 @@ test('cancellation is scoped to requesting chat; cancellation survives restart',
   assert.equal(await f.create().tick(),false);
   assert.equal(f.sent.length,0);
 });
-test('one due reminder is atomically claimed before delivering, with no repeat after restart',async()=>{
+test('each due reminder is atomically claimed before delivering, with no repeat after restart',async()=>{
   const f=setup();
   await f.schedule();
   await f.schedule(JID,'m2','recuérdame comer en 2 minutos');
@@ -95,13 +95,11 @@ test('one due reminder is atomically claimed before delivering, with no repeat a
   assert.equal(await f.service.tick(),false);
   f.time(BASE+120000);
   assert.equal(await f.service.tick(),true);
-  assert.equal(f.sent.length,1);
-  assert.equal(f.sent[0].jid,JID);
-  assert.match(f.sent[0].payload.text,/Nexus.*Recordatorio solicitado por ti/);
-  assert.equal(await f.create().tick(),true);
-  assert.equal(f.sent.length,2);
-  assert.equal(await f.create().tick(),true);
-  assert.equal(f.sent[2].jid,OTHER);
+  assert.equal(f.sent.length,3);
+  assert.equal(f.sent.filter(m=>m.jid===OTHER).length,1);
+  const own=f.sent.filter(m=>m.jid===JID);
+  assert.match(own[0].payload.text,/Nexus.*Recordatorio solicitado por ti[\s\S]*estudiar/);
+  assert.match(own[1].payload.text,/comer/);
   assert.equal(await f.create().tick(),false);
   assert.equal(f.sent.length,3);
 });
@@ -136,4 +134,24 @@ test('migración del propietario mantiene recordatorios ajenos separados',async(
  assert.equal(Object.values(f.rows()).find(r=>r.body==='leer').chatId,OTHER);
  assert.match((await f.service.handle({chatId:GROUP,text:'mis recordatorios',adminAuthorized:true})).text,/estudiar/);
  assert.equal(await f.service.handle({chatId:GROUP,text:'mis recordatorios'}),null);
+});
+
+test('30 chats simultáneos, máximo tres envíos activos y ningún duplicado',async()=>{
+  const f=setup();
+  for(let i=0;i<30;i++) await f.schedule((10000+i)+'@lid','m'+i);
+  f.time(BASE+120000);
+  let active=0, peak=0;
+  const seen=new Set();
+  const service=createReminderService({...f.deps,send:async jid=>{
+    peak=Math.max(peak,++active);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    seen.add(jid);
+    return true;
+  }});
+  assert.deepEqual(await Promise.all([service.tick(),service.tick()]),[true,false]);
+  assert.equal(peak,3);
+  assert.equal(seen.size,30);
+  assert.equal(await f.create().tick(),false);
+  assert.ok(Object.values(f.rows()).every(row=>row.state==='sent'));
 });

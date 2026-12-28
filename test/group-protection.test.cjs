@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'runtime', 'messages.js'), 'utf8');
 const gate = source.split('\n').find(line => line.includes('if (isGroup && (!plugin'));
 assert.ok(gate, 'must enforce group protection before assistant fallback');
 const shouldProceed = vm.runInNewContext('(isGroup,plugin,assistantPlugin,cmd) => {' + gate + ' return true; }');
