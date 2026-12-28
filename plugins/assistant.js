@@ -1,5 +1,8 @@
 'use strict';
 
+const { sendReaction } = require('../utils/common');
+const logger = require('../utils/logger');
+
 const {
   isChatMuted, isManualInvocationPaused, setChatMuted, isPrivacyOptOut, setChatPrivacy, isChatbotEnabled, setChatbotEnabled, getChatbotMode,
 } = require('../services/firebase');
@@ -99,23 +102,20 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
 
   if (!liveAction&&['#on','#off','#mute','#unmute','#privacidad'].includes(cmd))return;
   if (cmd === '#on' || cmd === '#off') {
-    if (!owner || !privateChat(message)) return reply('⛔ Este comando solo puede ejecutarlo el propietario desde su chat privado.');
+    if (!owner || !privateChat(message)) return sendReaction(sock, message, '⚠️');
     const enabled = cmd === '#on';
     await setChatbotEnabled(enabled);
-    console.info('[NWA] Modo global: '+(enabled?'solo texto':'apagado'));
-    // La biografía es informativa; un fallo nunca impide activar/desactivar el chatbot.
-    await updateAssistantProfileStatus(sock, enabled, console, true);
-    return reply(enabled
-      ? '✅ *Chatbot global de Nexus activado: solo texto.* Responderé únicamente en chats privados no silenciados, sin audio.'
-      : '⏸️ *Chatbot global de Nexus desactivado.* Sin respuestas automáticas. Puedes invocar una consulta puntual con @Nexus. Los stickers y el menú siguen disponibles.');
+    logger.info('[NWA] Modo global: '+(enabled?'solo texto':'apagado'));
+    await updateAssistantProfileStatus(sock, enabled, logger, true);
+    return sendReaction(sock, message, enabled ? '✅' : '❌');
   }
 
   if (cmd === '#mute' || cmd === '#unmute') {
-    if (!owner) return reply('⛔ Solo el propietario puede silenciar o habilitar chats.');
+    if (!owner) return sendReaction(sock, message, '⚠️');
     const muted = cmd === '#mute';
-    if(await setChatMuted(chatId, muted)===false)return reply('No pude confirmar el cambio de silencio.');
-    console.info('[NWA] Chat privado: '+(muted?'silenciado, memoria pausada':'habilitado'));
-    return reply(muted ? '🔇 Este chat quedó silenciado para Nexus Assistant. No guardaré nuevos mensajes en la memoria de este chat.' : '🔊 Silencio del propietario retirado. La IA y su memoria dependen del modo global y de la privacidad elegida por el usuario.');
+    if (await setChatMuted(chatId, muted) === false) return sendReaction(sock, message, '⚠️');
+    logger.info('[NWA] Chat privado: '+(muted?'silenciado, memoria pausada':'habilitado'));
+    return sendReaction(sock, message, muted ? '🔇' : '🔊');
   }
 
   if(cmd==='#privacidad'){
@@ -214,14 +214,14 @@ async function handler(message, sock, reply, isGroup, body, owner, batchMessages
           // Solo audio: jamás duplicar el contenido como mensaje de texto.
           await sendVoiceReply(sock,message,answer,{onSent:registerSent});
         } catch (_) {
-          console.warn('[TTS] No se pudo enviar una respuesta de voz.');
-          if (await getChatbotMode()==='voice') await reply('No pude confirmar la entrega completa del audio. No lo repetiré automáticamente.',{skipTyping:true});
+          logger.warn('[TTS] No se pudo enviar una respuesta de voz.');
+          if (await getChatbotMode()==='voice') await reply('No pude confirmar la entrega completa del audio. No lo repetiré automáticamente.',{skipTyping:true, failed:true});
         }
       } else if (mode === 'text') { const sent=await reply(answer); if(liveAction&&sent?.key?.id)await maybeReact({chatId,message,sock,text:prompt,enabled}); }
     }
   } catch (error) {
-    console.error('[NWA] Proveedor o servicio no disponible'+(Number.isInteger(error?.response?.status)?' (HTTP '+error.response.status+')':'')+'.');
-    if ((manualInvocation||await isChatbotEnabled())&&!await blocked()) await reply('No pude obtener una respuesta de los proveedores configurados. Revisa la configuración de NWA.');
+    logger.error('[NWA] Proveedor o servicio no disponible'+(Number.isInteger(error?.response?.status)?' (HTTP '+error.response.status+')':'')+'.');
+    if ((manualInvocation||await isChatbotEnabled())&&!await blocked()) await reply('No pude obtener una respuesta de los proveedores configurados. Revisa la configuración de NWA.', {failed:true});
   }
 }
 

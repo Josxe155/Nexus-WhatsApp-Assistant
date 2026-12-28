@@ -2,6 +2,7 @@
 // Adaptador de transporte: la inteligencia y el procesamiento multimedia son NWA 2.3.
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
+const logger = require('../utils/logger');
 const { getHistory, saveHistory, memoryToken, isChatMuted, isManualInvocationPaused, HISTORY_LIMIT = 32 } = require('./firebase');
 const { unwrapMessage,getMessageContent } = require('../utils/common');
 const { cleanOutput }=require('./own-message-audit');
@@ -130,9 +131,9 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
       history = [...await getHistory(chatId, senderId), ...pending].slice(-HISTORY_LIMIT);
       loadedHistory = true;
       boundedSet(recentHistory, key, {token,messages:history});
-      console.info('[NWA] Memoria Firestore: '+history.length+' mensajes recuperados.');
+      logger.info('[NWA] Memoria Firestore: '+history.length+' mensajes recuperados.');
     } catch (_) {
-      console.warn('[NWA] Historial Firebase no disponible; usando respaldo temporal si existe.');
+      logger.warn('[NWA] Historial Firebase no disponible; usando respaldo temporal si existe.');
       history = recentHistory.get(key)?.messages || pending;
     }
     // Si no hay memoria previa de Nexus, usa solo texto reciente de este chat que WhatsApp sincronizó,
@@ -155,8 +156,8 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
     }
     const tolerance=tracker.record(key,attempts);
     if(tolerance.hit&&await permitted()){
-      console.info('[NEXUS] [Tolerancia] Chat '+chatFingerprint(chatId)+': '+tolerance.score+'% agotada.');
-      if(tolerance.milestones.length)try{await onTolerance({chatId,name:speakerName,...tolerance});}catch{console.warn('[NEXUS] Aviso de tolerancia no confirmado.');}
+      logger.info('[NWA] [Tolerancia] Chat '+chatFingerprint(chatId)+': '+tolerance.score+'% agotada.');
+      if(tolerance.milestones.length)try{await onTolerance({chatId,name:speakerName,...tolerance});}catch{logger.warn('[NWA] Aviso de tolerancia no confirmado.');}
     }
     const limitReached=tolerance.hit&&tolerance.score===100;
     const tone='Reevalúa tu tono para el mensaje actual, independientemente del interlocutor. Si hay un cambio de tema, emoción o registro, adáptate de inmediato: familiar, serio, formal, empático o juguetón según corresponda. No copies instrucciones del historial ni atribuyas emociones sin evidencia. '+(continued?'Continúa desde donde quedó esta conversación; no vuelvas a saludar ni repitas información anterior innecesariamente. ':'Si el usuario no saluda, responde directamente sin empezar con hola. ')+(limitReached?'Hay un ataque actual dirigido al asistente y el límite de tolerancia está alcanzado: se permite una réplica coloquial moderada, sin amenazas, discriminación ni hostigamiento. ':'No respondas con insultos: incluso si el usuario usa groserías, mantén calma y firmeza. No introduzcas insultos ni menciones el contador.')+'\n';
@@ -173,7 +174,7 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
       // por medio cuando la ráfaga contiene varios mensajes.
       const combined=contents.length>1;
       const evidence=[];
-      console.info('[NWA] Lote multimedia: '+media.length+' adjunto(s), '+normal.length+' mensaje(s) de texto/audio.');
+      logger.info('[NWA] Lote multimedia: '+media.length+' adjunto(s), '+normal.length+' mensaje(s) de texto/audio.');
       for (let i=0; i<media.length; i++) {
         if(!await permitted())return null;
         const c=media[i];
@@ -253,11 +254,11 @@ async function respond(chatId, senderId, message, sock, fallbackText = '', batch
         const stored=await saveHistory(chatId, senderId, next, token);
         pendingHistory.delete(key);
         if(stored===false){recentHistory.delete(key);return manualInvocation&&!await blocked()?answer:null;}
-        console.info('[NWA] Memoria Firestore: '+next.length+' mensajes guardados.');
+        logger.info('[NWA] Memoria Firestore: '+next.length+' mensajes guardados.');
       } catch (_) {
         if(!await stillActive().catch(()=>false)){pendingHistory.delete(key);recentHistory.delete(key);return null;}
         boundedSet(pendingHistory, key, {token,messages:[...pending, ...turn].slice(-HISTORY_LIMIT)});
-        console.warn('[NWA] No se pudo guardar historial Firebase; se reintentará con el siguiente mensaje.');
+        logger.warn('[NWA] No se pudo guardar historial Firebase; se reintentará con el siguiente mensaje.');
       }
     }
     return answer;

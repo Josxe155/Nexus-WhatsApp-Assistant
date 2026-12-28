@@ -175,8 +175,8 @@ installExitFlush();
 printBanner().finally(async () => {
   logger.info('[Inicio] Preparando Firebase, WhatsApp y servicios de Nexus.');
   try {
-    await initializeFirebase();
-    startHeartbeat({getDb:async()=>(await initializeFirebase()).rtdb,logger,canNotify:async()=>!!(state.session.connected&&await adminGroup.destination(state.session.sock)),notify:async text=>{
+    const { rtdb, firestore } = await initializeFirebase();
+    startHeartbeat({getDb:async()=>rtdb,checkFirestore:()=>firestore.doc('nexus_health/probe').get(),logger,canNotify:async()=>!!(state.session.connected&&await adminGroup.destination(state.session.sock)),notify:async text=>{
       const session=state.session;
       if(!session?.connected||!session.sock)throw new Error('WhatsApp desconectado');
       const sent=await adminGroup.send(session.sock,{text});

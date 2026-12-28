@@ -440,7 +440,7 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, creator
   const sender = message.key.participant || message.key.remoteJid;
   const missing = await missingToolMsg(link);
   if (missing) {
-    if (toldMissing.has(`${sender}|${missing}`)) return sendReaction(sock, message, '❌');
+    if (toldMissing.has(`${sender}|${missing}`)) return sendReaction(sock, message, '⚠️');
     toldMissing.add(`${sender}|${missing}`);
     return fail(missing);
   }
@@ -500,7 +500,7 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
   const maxSeconds = stickerSeconds(owner);
 
   const fail = async (text) => {
-    await sendReaction(sock, message, '❌');
+    await sendReaction(sock, message, '⚠️');
     return reply(text);
   };
 
@@ -509,7 +509,7 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
     if (!link) return fail('Usa `#s <enlace>`. Para un video de WhatsApp, envíalo con `#s+a` o responde al video con ese comando.');
     if (!owner && getSetting('links') === false) {
       const key = `${senderId}|links`;
-      if (toldMissing.has(key)) return sendReaction(sock, message, '❌');
+      if (toldMissing.has(key)) return sendReaction(sock, message, '⚠️');
       toldMissing.add(key);
       return fail('*ⓘ Links desactivados*\n\nEl dueño desactivó los stickers desde links.');
     }

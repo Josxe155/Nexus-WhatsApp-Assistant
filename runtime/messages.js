@@ -1,7 +1,7 @@
 'use strict';
 
 const logger = require('../utils/logger');
-const { getMessageContent } = require('../utils/common');
+const { getMessageContent, sendReaction } = require('../utils/common');
 const { checkRateLimit, shouldNotifyLimit, rateLimitMessage, HEAVY_COMMANDS, STICKER_COMMANDS } = require('../utils/rateLimit');
 const { isOwnerMessage } = require('../config/owner');
 const { isChatAllowed, getSetting } = require('../config/settings');
@@ -147,7 +147,7 @@ module.exports = function createMessages({
     const selfChat = [session.sock?.user?.id,session.sock?.user?.lid].filter(Boolean).map(j=>j.replace(/:\d+@/,'@')).includes(chatId.replace(/:\d+@/, '@'));
     const selfAction=parseAction(body);
     const identityAsk=typeof isOwnerIdentityRequest==='function'&&isOwnerIdentityRequest(body);
-    if(fromMe&&selfChat&&(['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz','#tts'].includes(cmd)||isReminderRequest(body)||parseContactIntent(body)||(selfAction&&!['recall','edit','reaction'].includes(selfAction.type)))) {
+    if(fromMe&&selfChat&&(['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz','#tts','#bot'].includes(cmd)||isReminderRequest(body)||parseContactIntent(body)||(selfAction&&!['recall','edit','reaction'].includes(selfAction.type)))) {
       try{if(await adminGroup.configured())return;}catch{return;}
     }
     const contactConfirm=isContactConfirmation({message,text:body,sock:session.sock,chatId});
@@ -170,9 +170,10 @@ module.exports = function createMessages({
     if ((!automaticAssistant&&plugin===assistantPlugin) || plugin.command === '#voz') {
       try {
         const muted = await isChatMuted(chatId);
-        if (muted && cmd!=='#privacidad' && !(owner && ['#on', '#off', '#unmute', '#estado', '#bio', '#voz', '#tts', '#diagnostico', '#perfil'].includes(cmd))) return;
+        if (muted && cmd!=='#privacidad' && !(owner && ['#on', '#off', '#unmute', '#estado', '#bio', '#voz', '#tts', '#bot', '#diagnostico', '#perfil'].includes(cmd))) return;
       } catch (error) {
-        logger.error('No se pudo verificar el estado persistente.');
+        logger.error('[Firebase] No se pudo verificar el estado persistente.');
+        if (live && commands.has(cmd)) await sendReaction(session.sock, message, '⚠️');
         return;
       }
     }
@@ -229,7 +230,10 @@ module.exports = function createMessages({
       try { await session.sock.sendPresenceUpdate?.('paused', chatId); } catch {}
       return session === state.session && (manualInvocation || await isChatbotEnabled()) && !(mentionInvocation&&typeof isManualInvocationPaused==='function'?await isManualInvocationPaused(chatId):await isChatMuted(chatId));
     };
-    const reply = async (txt, {skipTyping=false} = {}) => {
+    const explicitCommand = live && commands.has(cmd);
+    let commandFailed = false;
+    const reply = async (txt, {skipTyping=false, failed=false} = {}) => {
+      if (failed) commandFailed = true;
       try {
         const content = { text: plugin.command==='#menu'?txt:plugin===assistantPlugin?formatWhatsAppText(cleanOutput(`*Nexus* ${txt}`)):`*Nexus* ${txt}` };
         if (plugin === assistantPlugin) {
@@ -242,6 +246,7 @@ module.exports = function createMessages({
         }
         return await session.sock.sendMessage(chatId, content, { quoted: message });
       } catch (err) {
+        commandFailed = true;
         logger.error('Error enviando respuesta.');
       }
     };
@@ -268,7 +273,10 @@ module.exports = function createMessages({
       finishSticker = limit.finish;
       if (limit.limited) {
         logger.info(commandLog);
-        if (shouldNotifyLimit(limit)) await reply(rateLimitMessage(limit));
+        if (shouldNotifyLimit(limit)) {
+          await reply(rateLimitMessage(limit));
+          if (explicitCommand) await sendReaction(session.sock, message, '⚠️');
+        }
         return;
       }
     }
@@ -281,10 +289,17 @@ module.exports = function createMessages({
       const run = () => withConnectedSocket(session, sock => plugin.handler(message, sock, reply, isGroup, body, (plugin===assistantPlugin||plugin.command==='#voz')?assistantOwner:owner, assistantMessages, showAssistantTyping, {manualInvocation,mentionInvocation,selfChat,liveAction,reminderService,canRecall:canRecallStored,registerSent:rememberAssistantReply,notifyOwner,onTolerance,resolveOwnerDestination,lookupSavedName:(...ids)=>session.contactNames.lookup(...ids),readSyncedContext:(jid,token)=>session===state.session?session.syncedContext.read(jid,token):[]}));
       if (plugin === assistantPlugin) await run();
       else delivered = (await (owner ? runWithPriority(run) : run())) === true;
-    } catch (e) {
-      result = 'error';
+    } catch (error) {
+      commandFailed = true;
+      logger.error(commandLog + ' | falló', error);
     } finally {
       finishSticker?.(delivered);
+      if (commandFailed) {
+        result = 'error';
+        if (explicitCommand && session === state.session && session.connected) {
+          await sendReaction(session.sock, message, '⚠️');
+        }
+      }
       logger.info(`${commandLog} | ${result} | ${Date.now() - started} ms`);
     }
   }

@@ -1,4 +1,4 @@
-const { formatConsole } = require('./serverConsole');
+const { formatConsole, consoleVisible } = require('./serverConsole');
 const winston = require('winston');
 const path = require('path');
 const fs = require('fs');
@@ -23,7 +23,7 @@ const logger = winston.createLogger({
     new winston.transports.Console({
       level: ['warn', 'error'].includes(process.env.NEXUS_CONSOLE_LEVEL) ? process.env.NEXUS_CONSOLE_LEVEL : 'info',
       format: winston.format.combine(
-        winston.format((info) => (info.fileOnly ? false : info))(),
+        winston.format((info) => (consoleVisible(info) ? info : false))(),
         winston.format.printf(info => formatConsole(info))
       ),
     }),

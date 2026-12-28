@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, nexusPrivate = true, immediateSends = false, stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
+async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, nexusPrivate = true, immediateSends = false, expectedErrors = [], stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -124,7 +124,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
     './services/nwa-chatbot': { hasMedia: m => !!m.message?.stickerMessage },
     './services/provider-status': { checkProviders: async () => {} },
     './services/firebase': {
-      initializeFirebase: async () => {},
+      initializeFirebase: async () => ({rtdb:{},firestore:{}}),
       isChatMuted: async () => muted,
       isManualInvocationPaused:async()=>manualPaused,
       isChatbotEnabled: async () => chatbotEnabled,
@@ -209,7 +209,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
       socket.ev.emit('messages.upsert', { messages, type });
       await idle();
       await idle();
-      assert.deepEqual(errors, []);
+      assert.deepEqual(errors, expectedErrors.slice(0, errors.length));
     },
     async reconnectAfter(ms, statusCode = 408) {
       disconnect(statusCode);
@@ -779,7 +779,8 @@ test('cinco stickers entre privado y grupo agotan el mismo cupo aunque cambie el
     at+=6000;
   }
   assert.equal(bot.handled.length,5);
-  assert.match(bot.sent.at(-1).content.text,/5 por minuto/);
+  assert.match(bot.sent.at(-2).content.text,/5 por minuto/);
+  assert.equal(bot.sent.at(-1).content.react.text,"⚠️");
   assert.equal(new Set(bot.limitChecks.map(check=>check.id)).size,1);
 });
 
@@ -793,4 +794,22 @@ test('activar los stickers en privado no abre un chatbot privado previamente des
   assert.deepEqual(bot.aiHandled,[]);
   assert.deepEqual(bot.handled.map(key=>key.id),['independent-#sticker']);
   assert.equal(bot.limitChecks.length,1);
+});
+
+test('los cambios del registro reaccionan y los errores de ejecución avisan con ⚠️', async () => {
+  const group = '777@g.us';
+  const bot = await startBot(() => { throw Error('conversión fallida'); }, { adminGroupJid: group, immediateSends: true, expectedErrors: ['[Comando] #s | falló'] });
+  for (const [cmd, expected] of [['#on','✅'], ['#off','❌'], ['#bot on','🎙️'], ['#bot off','🔇']]) {
+    const m = message(cmd, group);
+    m.key.fromMe = true;
+    m.message = { conversation: cmd };
+    await bot.deliver('notify', m);
+    assert.equal(bot.sent.at(-1).content.react.text, expected);
+    assert.equal(bot.sent.at(-1).content.react.key.id, cmd);
+  }
+  assert.deepEqual(bot.controlEvents, ['text', 'off', 'voice', 'off']);
+  await bot.deliver('notify', message('failed'));
+  assert.equal(bot.sent.at(-1).content.react.text, '⚠️');
+  assert.equal(bot.sent.at(-1).content.react.key.id, 'failed');
+  assert.ok(bot.sent.every(item => !item.content.text));
 });

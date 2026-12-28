@@ -7,11 +7,10 @@ const vm=require('node:vm');
 const {createRequire}=require('node:module');
 test('Firebase respeta mute, memoria y antispam también para una excepción de llamadas',async()=>{
  const file=path.resolve(__dirname,'../services/firebase.js'),localRequire=createRequire(file),module={exports:{}},rows=new Map();
- const rtdb={ref(key){return{get:async()=>({exists:()=>rows.has(key),val:()=>rows.get(key)}),set:async(v)=>rows.set(key,v),remove:async()=>rows.delete(key)}}};
+ const rtdb={ref(key){return{get:async()=>({exists:()=>rows.has(key),val:()=>rows.get(key)}),set:async(v)=>rows.set(key,v),remove:async()=>rows.delete(key),update:async entries=>{for(const name of Object.keys(entries))rows.delete(key+'/'+name)}}}};
  const mock={
-  'firebase-admin/app':{initializeApp:()=>({}),cert:()=>({})},
-  'firebase-admin/database':{getDatabase:()=>rtdb},
-  'firebase-admin/firestore':{getFirestore:()=>({}),FieldValue:{}},
+  './firebase-clients':{createFirebaseClients:()=>({rtdb,firestore:{}})},
+  '@google-cloud/firestore':{FieldValue:{}},
   '../config':{FIREBASE:{DATABASE_URL:'https://test.invalid',SERVICE_ACCOUNT:{project_id:'test',client_email:'test',private_key:'test'}}},
   './call-policy':{isExemptContact:()=>true}
  };

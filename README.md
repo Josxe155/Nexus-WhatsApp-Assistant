@@ -205,7 +205,11 @@ Pedir «crea un sticker» en lenguaje natural muestra los comandos existentes #s
 
 ### Mantenimiento de dependencias
 
-Firebase Admin usa las entradas modulares de la versión 14.7.0 (`firebase-admin/app`, `firebase-admin/database` y `firebase-admin/firestore`). La auditoría de dependencias de esta revisión reportó cero vulnerabilidades conocidas; vuelve a ejecutar `npm audit --omit=dev` al actualizar dependencias. No se modifican las bibliotecas ni la implementación del creador de stickers.
+El servidor usa JWT con los datos de la cuenta de servicio de `config.js`. Realtime Database usa Firebase Admin y Firestore usa el cliente de Google Cloud. La cuenta necesita permisos IAM para ambas bases. El aviso de salud del registro de WhatsApp muestra el resultado de cada servicio por separado.
+
+Las reglas versionadas en `database.rules.json` y `firestore.rules` cierran el acceso directo de los SDK cliente a ambas bases. Si el proyecto de Firebase es exclusivo de Nexus, compáralas con las reglas activas de ese proyecto antes de desplegar. Con la CLI autenticada en la cuenta del proyecto, publica únicamente las reglas con `firebase deploy --only database,firestore:rules --project ID_DEL_PROYECTO`.
+
+La consola omite por defecto los registros de operaciones rutinarias. `NEXUS_CONSOLE_VERBOSE=1` vuelve a mostrarlos y `FORCE_COLOR=1` activa el color en consolas de hosting compatibles. El logger conserva los registros detallados en archivos.
 
 ### Mantenimiento y pruebas
 

@@ -98,7 +98,7 @@ async function buildSoundSticker(sock, message, reply, { sticker, audio }, secon
     await downloadToFile(audio.content, audio.type, input, { maxBytes: MAX_AUDIO_BYTES, timeoutMs: DOWNLOAD_TIMEOUT });
     const sound = await extractAudio(input, seconds);
     if (!sound) {
-      await sendReaction(sock, message, '❌');
+      await sendReaction(sock, message, '⚠️');
       return reply('*❌ No se pudo leer el audio*\n\nPrueba con otra nota de voz o audio.');
     }
     await withUploadRetry(sock, () => sendSoundSticker(sock, message.key.remoteJid, { sticker, ...sound }, { quoted: message }));
@@ -106,7 +106,7 @@ async function buildSoundSticker(sock, message, reply, { sticker, audio }, secon
     return true;
   } catch (e) {
     logger.error(`[#s-audio] ${e?.stack || e}`);
-    await sendReaction(sock, message, '❌');
+    await sendReaction(sock, message, '⚠️');
     if (e.tooBig) return reply(`*⚠️ Audio demasiado grande*\n\nEl límite es de ${MAX_AUDIO_BYTES / 1048576} MB.`);
     await reply('*❌ Error al agregar el sonido*\n\nInténtalo de nuevo.');
   } finally {
@@ -117,7 +117,7 @@ async function buildSoundSticker(sock, message, reply, { sticker, audio }, secon
 const handler = async (message, sock, reply, _isGroup, _body, owner = false) => {
   const target = quotedTarget(message);
   if (!target) {
-    return reply('*Sonido para sticker*\n\nResponde al sticker y luego al audio con `#s-audio`.');
+    return reply('*Sonido para sticker*\n\nResponde al sticker y luego al audio con `#s-audio`.', { failed: true });
   }
 
   const key = pendingKey(message);

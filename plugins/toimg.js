@@ -95,14 +95,14 @@ module.exports = {
     const chat = message.key.remoteJid;
 
     const target = getStickerTarget(message);
-    if (!target) return reply('*Sticker a imagen*\n\nResponde al sticker que deseas convertir con `#toimg`.');
+    if (!target) return reply('*Sticker a imagen*\n\nResponde al sticker que deseas convertir con `#toimg`.', { failed: true });
 
     sendReaction(sock, message, '⏳');
 
     try {
       const buffer = await downloadMediaMessage(target, 'buffer', {});
       if (!isWebp(buffer)) {
-        await sendReaction(sock, message, '❌');
+        await sendReaction(sock, message, '⚠️');
         return reply('*⚠️ Sticker no compatible*\n\nEste tipo de sticker no se puede convertir en imagen.');
       }
       const { image, jpegThumbnail, width, height } = await toJpeg(buffer);
@@ -111,7 +111,7 @@ module.exports = {
     } catch (err) {
       if (err instanceof FfmpegBusyError) return sendReaction(sock, message, '🕐');
       logger.error('Error en #toimg: ' + err.message);
-      await sendReaction(sock, message, '❌');
+      await sendReaction(sock, message, '⚠️');
       reply('*❌ Conversión fallida*\n\nNo se pudo convertir el sticker en imagen.');
     }
   },

@@ -72,7 +72,7 @@ function takePending(key) {
 function savePending(key, sticker, audio, sock, message) {
   const timer = setTimeout(() => {
     pending.delete(key);
-    sendReaction(sock, message, '❌');
+    sendReaction(sock, message, '⚠️');
   }, WAIT_MS);
   timer.unref?.();
   pending.set(key, { sticker, audio, timer });
@@ -82,7 +82,7 @@ const USAGE = '*Reaccionar con sticker*\n\nResponde al sticker y luego al mensaj
 
 const handler = async (message, sock, reply) => {
   const part = quotedTarget(message, sock);
-  if (!part) return reply(USAGE);
+  if (!part) return reply(USAGE, { failed: true });
   const key = pendingKey(message);
 
   if (part.sticker) {
@@ -100,14 +100,14 @@ const handler = async (message, sock, reply) => {
   }
 
   const job = takePending(key);
-  if (!job) return reply(USAGE);
+  if (!job) return reply(USAGE, { failed: true });
 
   try {
     await withUploadRetry(sock, () => sendStickerReaction(sock, message.key.remoteJid, part.target, job.sticker, job.audio));
     await sendReaction(sock, message, '✅');
   } catch (e) {
     logger.error(`[#sr] ${e?.stack || e}`);
-    await sendReaction(sock, message, '❌');
+    await sendReaction(sock, message, '⚠️');
     await reply('*❌ Error al reaccionar*\n\nInténtalo de nuevo.');
   }
 };

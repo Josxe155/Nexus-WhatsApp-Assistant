@@ -1,5 +1,6 @@
 'use strict';
 
+const { sendReaction } = require('../utils/common');
 const logger = require('../utils/logger');
 const { classifyOwnerStats, formatOwnerStats } = require('../services/owner-conversations');
 const { classifyCallPolicy, classifyMessagePolicy } = require('../services/call-policy');
@@ -43,7 +44,9 @@ module.exports = function createAdministration({
     const calls=classifyCallPolicy(body);
     const messagesMode=classifyMessagePolicy(body);
     const labelCommand=/^#etiqueta(?:\s|$)/i.test(body);
-    const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#help','#ayuda','#verificarowner'].includes(command);
+    const voiceControl = /^#(?:voz|tts|bot)\s+(on|off)$/.exec(command);
+    const globalControl = command === '#on' || command === '#off' || !!voiceControl;
+    const known=globalControl||['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#help','#ayuda','#verificarowner'].includes(command);
     const action=parseAction(body);
     const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
     if(!plugin?.ownerOnly&&!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!calls&&!messagesMode&&!isReminderRequest(body))return false;
@@ -58,7 +61,8 @@ module.exports = function createAdministration({
       return true;
     }
     if(!await adminGroup.authorized(sock,jid))return true;
-    const reply=async text=>{
+    const reply=async (text, {failed=false}={})=>{
+      if (failed && command.startsWith('#')) await sendReaction(sock, message, '⚠️');
       const sent=await adminGroup.send(sock,{text:formatWhatsAppText(cleanOutput('*Nexus* '+text))},jid,{quoted:message});
       rememberAssistantReply(jid,sent.key.id,'text');return sent;
     };
@@ -68,11 +72,11 @@ module.exports = function createAdministration({
       return true;
     }
     if(calls){
-      try{await reply(await callPolicy.command(calls));}catch{await reply('No pude confirmar el estado de las llamadas en Firebase.');}
+      try{await reply(await callPolicy.command(calls));}catch{await reply('No pude confirmar el estado de las llamadas en Firebase.',{failed:true});}
       return true;
     }
     if(messagesMode){
-      try{await reply(await applyMessagePolicy(messagesMode,sock,message,{group:true}));}catch{await reply('No pude confirmar el estado de los mensajes en Firebase.');}
+      try{await reply(await applyMessagePolicy(messagesMode,sock,message,{group:true}));}catch{await reply('No pude confirmar el estado de los mensajes en Firebase.',{failed:true});}
       return true;
     }
     if(stats){
@@ -81,7 +85,7 @@ module.exports = function createAdministration({
         const rows=await getOwnerConversationStats();
         let existingRows={};try{if(typeof getExistingConversations==='function')existingRows=await getExistingConversations();}catch{logger.warn('[Estadísticas] No se pudieron consultar chats existentes.');}
         await reply(await formatOwnerStats(rows,{existingRows,lookup:(...ids)=>session.contactNames.lookup(...ids),label:getOwnerLabel,allowed:async ids=>{for(const id of ids)if(await isChatMuted(id))return false;return true;}}));
-      }catch{await reply('No pude consultar las estadísticas en Firebase.');}
+      }catch{await reply('No pude consultar las estadísticas en Firebase.',{failed:true});}
       return true;
     }
     if(labelCommand){
@@ -103,10 +107,13 @@ module.exports = function createAdministration({
       const r=await reminderService.handle({chatId:jid,text:body,messageId:message.key.id,adminAuthorized:true});
       if(r?.text)await reply(r.text);return true;
     }
-    if(['#on','#off','#voz on','#voz off'].includes(command)){
-      const mode=await setChatbotMode(command==='#on'?'text':command==='#off'?'off':command==='#voz on'?'voice':'voice-off');
+    if(globalControl){
+      const choice = voiceControl?.[1];
+      const on = command === '#on' || choice === 'on';
+      const target = on ? (choice ? 'voice' : 'text') : choice && !command.startsWith('#bot') ? 'voice-off' : 'off';
+      const mode = await setChatbotMode(target);
       await updateAssistantProfileStatus(sock,mode!=='off',logger,true);
-      await reply('Modo global: '+mode+'. Solo afecta chats privados; este grupo es administrativo.');
+      await sendReaction(sock, message, choice ? (choice === 'on' ? '🎙️' : '🔇') : (command === '#on' ? '✅' : '❌'));
       return true;
     }
     if(command==='#verificarowner'){await reply('✅ Propietario verificado: mensaje emitido desde tu cuenta vinculada y grupo administrativo exclusivo.');return true;}
@@ -120,8 +127,12 @@ module.exports = function createAdministration({
       await reply('🩺 Estado Nexus\nWhatsApp: '+(h.connected?'conectado':'desconectado')+'\nModo privado: '+await getChatbotMode()+'\nTiempo activo: '+Math.floor(h.uptimeSeconds/60)+' min\nMemoria RSS: '+h.memoryMiB+' MiB\nFirebase: '+(h.lastError?'último intento falló':h.lastWrite?'heartbeat confirmado':'pendiente'));
       return true;
     }
-    await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID, #conversaciones para tus estadísticas privadas, #juego on/off y #llamadas para gestionar llamadas. No hay conversación IA en grupos.');
+    await reply('Registro administrativo: #estado, #diagnostico, #perfil, #bio, #on, #off, #voz on/off, #bot on/off; recordatorios, encuestas, reacciones, consulta de ubicación estática citada, edición/retirada de mensajes propios contactos con confirmación citada y #etiqueta para poner nombre a un ID, #conversaciones para tus estadísticas privadas, #juego on/off y #llamadas para gestionar llamadas. No hay conversación IA en grupos.');
     return true;
+    }).catch(async error => {
+      logger.error('[NWA] Falló un comando del registro administrativo.', error);
+      if (session === state.session && session.connected && command.startsWith('#')) await sendReaction(sock, message, '⚠️');
+      return true;
     });
     session.adminQueue=operation;
     return operation;

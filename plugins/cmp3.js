@@ -51,7 +51,7 @@ function toMp3(input, output) {
 
 const handler = async (message, sock, reply) => {
   const video = findVideo(message);
-  if (!video) return reply(USAGE);
+  if (!video) return reply(USAGE, { failed: true });
   if (video.invalid) return reply(`*⚠️ Se necesita un video*\n\n${USAGE.split('\n\n')[1]}`);
 
   const declared = Number(video.content.fileLength) || 0;
@@ -71,7 +71,7 @@ const handler = async (message, sock, reply) => {
     await sendReaction(sock, message, '✅');
   } catch (e) {
     if (e instanceof FfmpegBusyError) return sendReaction(sock, message, '🕐');
-    await sendReaction(sock, message, '❌');
+    await sendReaction(sock, message, '⚠️');
     if (e.tooBig) return tooBig(Math.max(e.bytes || 0, declared));
     if (e.noAudio) return reply('*ⓘ Video sin audio*\n\nEl video no contiene audio.');
     logger.error(`[#cmp3] ${e?.stack || e}`);

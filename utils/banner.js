@@ -7,7 +7,7 @@ const { resolveFfmpegPath, resolveFfprobePath } = require('./ffmpegBin');
 const { STICKER_LIMIT_TEXT } = require('./rateLimit');
 const { getSetting, stickerSeconds } = require('../config/settings');
 
-const useColor = !!process.stdout.isTTY && !process.env.NO_COLOR;
+const useColor = !process.env.NO_COLOR && (process.stdout.isTTY || process.env.FORCE_COLOR === '1');
 const paint = (code, text) => (useColor ? `\x1b[${code}m${text}\x1b[0m` : text);
 
 function wrap(text, width) {
@@ -92,23 +92,23 @@ async function printBanner() {
     .replace(/no instalado|sin respuesta|error al ejecutar/g, (m) => paint('33', m));
   const row = (label, value) => wrap(value, columns && columns - 21)
     .map((part, i) => `${bar('│')} ${(i ? '' : label).padEnd(19)}${status(part)}`);
-  const title = wrap(`NEXUS WHATSAPP ASSISTANT v${require('../package.json').version}${version()}`, columns && columns - 3)
+  const title = wrap(`🤖 NEXUS WHATSAPP ASSISTANT v${require('../package.json').version}${version()}`, columns && columns - 3)
     .map((part, i) => `${bar(i ? '│ ' : '╭─')} ${part}`);
   console.log([
     ...title,
     ...row('Servidor', `Node.js ${process.versions.node} · ${process.platform}/${process.arch} · registros en UTC`),
     ...row('WhatsApp', 'Inicio de conexión pendiente'),
-    `${bar('├─')} Herramientas locales`,
-    ...row('Multimedia', `FFmpeg ${ffmpeg} · FFprobe ${probe}`),
+    `${bar('├─')} 🎬 Herramientas locales`,
+    ...row('Multimedia', `FFmpeg: ${ffmpeg} · FFprobe: ${probe}`),
     ...row('TikTok', `yt-dlp ${tiktok}`),
     ...row('Instagram', `Instaloader ${instagram}`),
-    `${bar('├─')} Creador de stickers`,
+    `${bar('├─')} 🧩 STICKERS`,
     ...row('Grupos', groupsText()),
     ...row('Privados', privateText()),
     ...row('Límites', limitsText()),
     ...row('Duración máxima', `Usuarios ${stickerSeconds(false)} s · Dueño ${stickerSeconds(true)} s`),
     ...row('Enlaces', linksText()),
-    `${bar('├─')} Nexus Chat`,
+    `${bar('├─')} 🎙️ NEXUS`,
     ...row('Conversaciones', 'Solo en privado, según permisos y modo del dueño'),
     ...row('Grupos', 'Desactivados'),
     bar(`╰${'─'.repeat(Math.max(10, Math.min(38, (columns || 39) - 1)))}`),

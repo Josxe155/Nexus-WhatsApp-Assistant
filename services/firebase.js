@@ -1,13 +1,12 @@
 'use strict';
 
-const {initializeApp,cert}=require('firebase-admin/app');
-const {getDatabase}=require('firebase-admin/database');
-const {getFirestore,FieldValue}=require('firebase-admin/firestore');
+const { FieldValue } = require('@google-cloud/firestore');
+const { createFirebaseClients } = require('./firebase-clients');
+const logger = require('../utils/logger');
 const crypto = require('crypto');
 const {aggregate:aggregateOwnerConversations,valid:validOwnerConversationId,mergeRecentChats}=require('./owner-conversations');
 const config = require('../config');
 
-let app;
 let rtdb;
 let firestore;
 let initPromise;
@@ -43,14 +42,8 @@ async function initializeFirebase() {
     const databaseURL = config.FIREBASE?.DATABASE_URL;
     if (!databaseURL) throw new Error('FIREBASE_DATABASE_URL es obligatorio para Realtime Database.');
     const serviceAccount = parseServiceAccount();
-    app ||= initializeApp({
-      credential: cert(serviceAccount),
-      databaseURL,
-      projectId: serviceAccount.project_id || config.FIREBASE?.PROJECT_ID,
-    });
-    rtdb = getDatabase(app);
-    firestore = getFirestore(app);
-    console.log('[Firebase] Realtime Database y Cloud Firestore inicializados.');
+    ({ rtdb, firestore } = createFirebaseClients(serviceAccount, databaseURL));
+    logger.info('[Firebase] Clientes de Realtime Database y Firestore preparados con JWT.');
     return { rtdb, firestore };
   })().catch((error) => {
     initPromise = null;
@@ -103,7 +96,9 @@ async function isSpamPaused(chatId){
   const key=safeKey(chatId),now=Date.now();
   const cached=spamPauseCache.get(key);
   if(cached&&cached.expiresAt>now)return cached.until>now;
+  const version=chatMemoryVersions.get(key)||0;
   const until=Number((await rtdb.ref('nexus/chatbot/spamPause/'+key).get()).val())||0;
+  if(version!==(chatMemoryVersions.get(key)||0)&&spamPauseCache.has(key))return spamPauseCache.get(key).until>Date.now();
   spamPauseCache.set(key,{until,expiresAt:now+STATE_CACHE_MS});
   if(spamPauseCache.size>1000)spamPauseCache.delete(spamPauseCache.keys().next().value);
   return until>now;
@@ -142,8 +137,10 @@ async function setChatMuted(chatId, muted) {
     const ref = rtdb.ref(`nexus/mutedChats/${key}`);
     if (muted) await ref.set(true);
     else {
-      await ref.remove();
-      await rtdb.ref('nexus/chatbot/spamPause/'+key).remove();
+      await rtdb.ref('nexus').update({
+        ['mutedChats/' + key]: null,
+        ['chatbot/spamPause/' + key]: null,
+      });
       spamPauseCache.set(key,{until:0,expiresAt:Date.now()+STATE_CACHE_MS});
     }
     mutedChatsCache.set(key, { value: !!muted, expiresAt: Date.now() + STATE_CACHE_MS });

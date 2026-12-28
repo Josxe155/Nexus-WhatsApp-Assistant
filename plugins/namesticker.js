@@ -186,12 +186,12 @@ const handler = async (message, sock, reply) => {
 
   const stickerMsg = resolveQuotedSticker(message);
   if (!stickerMsg) {
-    return reply('*Personalizar sticker*\n\nResponde a un sticker con:\n`#s-name "paquete" "autor"`\n\n*Sin autor:*\n`#s-name "paquete"`');
+    return reply('*Personalizar sticker*\n\nResponde a un sticker con:\n`#s-name "paquete" "autor"`\n\n*Sin autor:*\n`#s-name "paquete"`', { failed: true });
   }
 
   const match = body.match(/^#s-name\s+[“"]([^“”"]+)[”"](?:\s+[“"]([^“”"]+)[”"])?/i);
   if (!match) {
-    return reply('*ⓘ Uso del comando*\n\n› Formato: `#s-name "paquete" "autor"`\n› Ejemplo: `#s-name "mis stickers" "mi nombre"`\n› Sin autor: `#s-name "mis stickers"`');
+    return reply('*ⓘ Uso del comando*\n\n› Formato: `#s-name "paquete" "autor"`\n› Ejemplo: `#s-name "mis stickers" "mi nombre"`\n› Sin autor: `#s-name "mis stickers"`', { failed: true });
   }
 
   const newName      = match[1];
@@ -199,7 +199,7 @@ const handler = async (message, sock, reply) => {
 
   try {
     const { buf, meta: origMeta } = await downloadSticker(stickerMsg);
-    if (!buf || !buf.length) return reply('*❌ Error de descarga*\n\nNo se pudo descargar el sticker.');
+    if (!buf || !buf.length) return reply('*❌ Error de descarga*\n\nNo se pudo descargar el sticker.', { failed: true });
 
     let resultBuf;
     let sendMimetype;
@@ -216,7 +216,7 @@ const handler = async (message, sock, reply) => {
       resultBuf    = await img.save(null);
       sendMimetype = 'image/webp';
     } else {
-      return reply('*⚠️ Formato no reconocido*\n\nNo se reconoce el formato del sticker.');
+      return reply('*⚠️ Formato no reconocido*\n\nNo se reconoce el formato del sticker.', { failed: true });
     }
 
     const height     = origMeta?.height || 512;
@@ -251,7 +251,7 @@ const handler = async (message, sock, reply) => {
     return true;
   } catch (e) {
     logger.error(`[s-name] ${e.stack || e.message}`);
-    reply('*❌ Error al personalizar*\n\nNo se pudo cambiar el nombre del sticker.');
+    reply('*❌ Error al personalizar*\n\nNo se pudo cambiar el nombre del sticker.', { failed: true });
   }
 };
 

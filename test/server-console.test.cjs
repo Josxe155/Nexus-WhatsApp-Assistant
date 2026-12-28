@@ -9,11 +9,11 @@ const line = (message, level = 'info') => formatConsole({ message, level }, now,
 
 test('la consola separa stickers, chat, conexión y herramientas', () => {
   assert.equal(line('[Comando] #s | completado | 782 ms'),
-    '[2026-03-01 01:23:45 UTC] [INFO] [STICKERS] #s · procesado · 782 ms');
+    '[2026-03-01 01:23:45 UTC] [INFO] 🧩 [STICKERS] #s · procesado · 782 ms');
   assert.match(line('[Comando] #s'), /#s · bloqueado por límite$/);
-  assert.match(line('[NWA] Mensaje privado'), /\[NEXUS CHAT\] Mensaje privado/);
+  assert.match(line('[NWA] Mensaje privado'), /\[NEXUS\] Mensaje privado/);
   assert.match(line('[WhatsApp] Conectado'), /\[WHATSAPP\] Conectado/);
-  assert.match(line('[ffmpegQueue] Espera', 'warn'), /\[AVISO\] \[MULTIMEDIA\] Espera/);
+  assert.match(line('[ffmpegQueue] Espera', 'warn'), /\[AVISO\] 🎬 \[MULTIMEDIA\] Espera/);
 });
 
 test('oculta identificadores y credenciales en pantalla sin modificar el evento', () => {
@@ -21,7 +21,7 @@ test('oculta identificadores y credenciales en pantalla sin modificar el evento'
   const info = { message, level: 'error', stack: 'detalle interno' };
   const output = formatConsole(info, now, false);
   assert.doesNotMatch(output, /\x1b|\r|\n|123|432|777|test.com|abcd|xyz|clave|detalle interno/);
-  assert.match(output, /\[ERROR\] \[SISTEMA\] Error/);
+  assert.match(output, /\[ERROR\] • \[SISTEMA\] Error/);
   assert.equal(info.message, message);
   assert.equal(info.stack, 'detalle interno');
 });

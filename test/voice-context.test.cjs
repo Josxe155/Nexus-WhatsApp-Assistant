@@ -13,9 +13,8 @@ function stubLoad(file, mocks) {
     id => {
       if(Object.hasOwn(mocks,id))return mocks[id];
       const admin=mocks['firebase-admin'];
-      if(admin&&id==='firebase-admin/app')return {initializeApp:admin.initializeApp,cert:admin.credential.cert};
-      if(admin&&id==='firebase-admin/database')return {getDatabase:admin.database};
-      if(admin&&id==='firebase-admin/firestore')return {getFirestore:admin.firestore,FieldValue:admin.firestore.FieldValue};
+      if(admin&&id==='./firebase-clients')return {createFirebaseClients:()=>({rtdb:admin.database(),firestore:admin.firestore()})};
+      if(admin&&id==='@google-cloud/firestore')return {FieldValue:admin.firestore.FieldValue};
       return localRequire(id);
     }, module, path.dirname(filename));
   return module.exports;
@@ -106,7 +105,8 @@ test('Firebase memory blocks muted or global-off chats and rejects stale in-flig
  const calls=[];
  const db={ref:name=>({
  get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),
- set:async v=>values.set(name,v),remove:async()=>values.delete(name)
+ set:async v=>values.set(name,v),remove:async()=>values.delete(name),
+ update:async entries=>{for(const key of Object.keys(entries))values.delete(name+'/'+key)}
  })};
  const doc={get:async()=>{calls.push('read');return {exists:false}},set:async()=>calls.push('write')};
  const firestore=()=>({collection:()=>({doc:()=>doc})});
@@ -176,7 +176,8 @@ test('máximo dos trabajos de IA concurrentes sin compartir conversación',async
 
 test('privacidad del interlocutor pausa memoria sin eliminarla ni anular mute del dueño', async()=>{
  const values=new Map([['nexus/chatbot/enabled/global',true]]);
- const db={ref:name=>({get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),set:async v=>values.set(name,v),remove:async()=>values.delete(name)})};
+ const db={ref:name=>({get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),set:async v=>values.set(name,v),remove:async()=>values.delete(name),
+ update:async entries=>{for(const key of Object.keys(entries))values.delete(name+'/'+key)}})};
  const firestore=()=>({});const admin={initializeApp:()=>({}),credential:{cert:()=>({})},database:()=>db,firestore};
  const api=stubLoad('services/firebase.js',{'firebase-admin':admin,'../config':{FIREBASE:{DATABASE_URL:'https://example.invalid',SERVICE_ACCOUNT:{project_id:'test',client_email:'test@example.invalid',private_key:'fake'}}}});
  await api.initializeFirebase();
@@ -294,6 +295,7 @@ test('Firebase estadísticas del owner respeta silencio, privacidad y modo apaga
  const db={ref:name=>({
   get:async()=>({exists:()=>values.has(name),val:()=>values.get(name)}),
   set:async v=>values.set(name,v),remove:async()=>values.delete(name),
+ update:async entries=>{for(const key of Object.keys(entries))values.delete(name+'/'+key)},
   transaction:async update=>{const result=update(values.get(name));if(result===undefined)return {committed:false};values.set(name,result);return {committed:true}}
  })};
  const admin={initializeApp:()=>({}),credential:{cert:()=>({})},database:()=>db,firestore:()=>({})};

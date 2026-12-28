@@ -3,11 +3,11 @@
 const { stripVTControlCharacters } = require('node:util');
 
 const sections = new Map([
-  ['IA', 'NEXUS CHAT'], ['NWA', 'NEXUS CHAT'], ['Protección', 'NEXUS CHAT'],
-  ['Controles', 'NEXUS CHAT'], ['WhatsApp', 'WHATSAPP'], ['Llamadas', 'WHATSAPP'],
+  ['IA', 'NEXUS'], ['NWA', 'NEXUS'], ['Protección', 'NEXUS'],
+  ['Controles', 'NEXUS'], ['WhatsApp', 'WHATSAPP'], ['Llamadas', 'WHATSAPP'],
   ['sendLimiter', 'ENVÍOS'], ['ffmpegQueue', 'MULTIMEDIA'], ['tempCleaner', 'LIMPIEZA'],
   ['Inicio', 'ARRANQUE'], ['Servicios', 'SERVICIOS'], ['Stickers', 'STICKERS'],
-  ['Firebase', 'FIREBASE'],
+  ['Firebase', 'FIREBASE'], ['Salud', 'SALUD'], ['TTS', 'NEXUS'],
 ]);
 const stickers = new Set(['#s', '#s+a', '#s-audio', '#s-name', '#sr', '#cmp3',
   '#toimg', '#tomp4', '#recortar', '#menu', '#grupos']);
@@ -25,9 +25,9 @@ function clean(value) {
 
 function classify(message) {
   const [, tag, body] = message.match(/^\[([^\]]+)\]\s*(.*)$/) || [];
-  if (tag === 'Comando') {
+  if (tag === 'Comando' && body.startsWith('#')) {
     const [command, result, elapsed] = body.split(' | ');
-    const section = stickers.has(command) ? 'STICKERS' : 'COMANDOS';
+    const section = stickers.has(command) ? 'STICKERS' : /^#(?:chat|ai|voz|tts|bot)$/.test(command) ? 'NEXUS' : 'COMANDOS';
     const action = result === 'completado' ? 'procesado' : result || 'bloqueado por límite';
     return [section, [command, action, elapsed].filter(Boolean).join(' · ')];
   }
@@ -37,13 +37,28 @@ function classify(message) {
   return ['SISTEMA', message];
 }
 
-function formatConsole(info, now = new Date(), color = process.stdout.isTTY && !process.env.NO_COLOR) {
+const icons = new Map([
+  ['NEXUS', ['🎙️', 35]], ['STICKERS', ['🧩', 32]], ['WHATSAPP', ['📱', 32]],
+  ['FIREBASE', ['🔥', 33]], ['MULTIMEDIA', ['🎬', 36]], ['SALUD', ['💓', 35]],
+  ['COMANDOS', ['⌨️', 36]], ['ARRANQUE', ['🚀', 36]],
+]);
+
+function consoleVisible(info) {
+  if (info.fileOnly) return false;
+  if (info.level !== 'info' || process.env.NEXUS_CONSOLE_VERBOSE === '1') return true;
+  return !/^\[(?:ffmpegQueue|sendLimiter|tempCleaner)\]|^\[NWA\] (?:Lote privado|Lote multimedia|Mensaje privado|Memoria Firestore)|^\[Comando\] #[^ ]+ \| completado \|/.test(info.message);
+}
+
+function formatConsole(info, now = new Date(), color = !process.env.NO_COLOR && (process.stdout.isTTY || process.env.FORCE_COLOR === '1')) {
   const time = now.toISOString().slice(0, 19).replace('T', ' ');
   const [label, code] = levels[info.level] || [info.level.toUpperCase(), 37];
   const badge = color ? `\x1b[${code}m[${label}]\x1b[0m` : `[${label}]`;
   const [section, text] = classify(clean(info.message ?? info.stack ?? 'Sin descripción'));
   const summary = text.split(/\s+at (?:\S+ \(|\/|node:)/)[0];
-  return `[${time} UTC] ${badge} [${section}] ${summary.length > 400 ? summary.slice(0, 399) + '…' : summary}`;
+  const [icon, accent] = icons.get(section) || ['•', 37];
+  const area = `${icon} [${section}]`;
+  const header = color ? `\x1b[${accent}m${area}\x1b[0m` : area;
+  return `[${time} UTC] ${badge} ${header} ${summary.length > 400 ? summary.slice(0, 399) + '…' : summary}`;
 }
 
-module.exports = { formatConsole };
+module.exports = { formatConsole, consoleVisible };

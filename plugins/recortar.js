@@ -181,16 +181,16 @@ module.exports = {
     ].join('\n');
 
     const mode = parseMode(arg);
-    if (!mode) return reply(usage);
+    if (!mode) return reply(usage, { failed: true });
 
     const source = getVideoSource(message);
-    if (!source) return reply(usage);
+    if (!source) return reply(usage, { failed: true });
 
     const asDoc    = source.type === 'document';
     const maxBytes = asDoc ? MAX_DOC_BYTES : MAX_BYTES;
 
     const seconds = Number(source.media.seconds) || 0;
-    if (seconds > MAX_SECONDS) return reply(TOO_LONG_MSG);
+    if (seconds > MAX_SECONDS) return reply(TOO_LONG_MSG, { failed: true });
     const size = Number(source.media.fileLength) || 0;
     if (size > maxBytes) return reply(`*⚠️ Límite de tamaño del video excedido*\n\n› Tamaño máximo: ${maxBytes / 1048576} MB.`);
 
@@ -218,7 +218,7 @@ module.exports = {
       await sendReaction(sock, message, '✅');
     } catch (err) {
       logger.error('[#recortar] Error: ' + err.message);
-      await sendReaction(sock, message, '❌');
+      await sendReaction(sock, message, '⚠️');
       const timedOut = /timeout|SIGKILL/i.test(err.message);
       reply(err.userMsg || (timedOut
         ? '*❌ Conversión cancelada*\n\nEl video tardó demasiado en procesarse.'

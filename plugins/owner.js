@@ -78,9 +78,9 @@ async function listGroups(sock, reply) {
 }
 
 async function changeGroup(sock, reply, cmd, arg) {
-  if (!/^[1-9]\d*$/.test(arg || '')) return reply(`Usa \`${cmd} 2\`. Consulta los números con \`#listagrupos\`.`);
+  if (!/^[1-9]\d*$/.test(arg || '')) return reply(`Usa \`${cmd} 2\`. Consulta los números con \`#listagrupos\`.`, { failed: true });
   const group = (await fetchGroups(sock))[Number(arg) - 1];
-  if (!group) return reply('Grupo no encontrado. Consulta `#listagrupos`.');
+  if (!group) return reply('Grupo no encontrado. Consulta `#listagrupos`.', { failed: true });
   const add = cmd === '#permitir';
   const changed = add ? allowGroup(group.id) : removeGroup(group.id);
   const lines = [changed ? `${group.name}: ${add ? 'añadido a' : 'retirado de'} la selección de stickers.` :
@@ -148,8 +148,8 @@ function setPack(reply, body) {
   const withCreator = rest.match(/^[“"]([^“”"]+)[”"]\s+\+n\s*$/i);
   if (withCreator) {
     const name = withCreator[1].trim();
-    if (!name) return reply(NAME_EMPTY);
-    if (name.length > MAX_PACK_TEXT) return reply(NAME_TOO_LONG);
+    if (!name) return reply(NAME_EMPTY, { failed: true });
+    if (name.length > MAX_PACK_TEXT) return reply(NAME_TOO_LONG, { failed: true });
     setSetting('packName', name);
     setSetting('packAuthor', null);
     return reply(packSaved(name, 'nombre de quien crea el sticker.'));
@@ -157,18 +157,18 @@ function setPack(reply, body) {
   const onlyName = rest.match(/^[“"]([^“”"]+)[”"]\s*$/);
   if (onlyName) {
     const name = onlyName[1].trim();
-    if (!name) return reply(NAME_EMPTY);
-    if (name.length > MAX_PACK_TEXT) return reply(NAME_TOO_LONG);
+    if (!name) return reply(NAME_EMPTY, { failed: true });
+    if (name.length > MAX_PACK_TEXT) return reply(NAME_TOO_LONG, { failed: true });
     setSetting('packName', name);
     setSetting('packAuthor', '');
     return reply(packSaved(name, 'sin autor.'));
   }
   const match = rest.match(/^[“"]([^“”"]+)[”"]\s+[“"]([^“”"]+)[”"]\s*$/);
-  if (!match) return reply(PACK_USAGE);
+  if (!match) return reply(PACK_USAGE, { failed: true });
   const [name, author] = [match[1].trim(), match[2].trim()];
-  if (!name || !author) return reply('*⚠️ Campos vacíos*\n\nEl nombre y el autor no pueden quedar vacíos.');
+  if (!name || !author) return reply('*⚠️ Campos vacíos*\n\nEl nombre y el autor no pueden quedar vacíos.', { failed: true });
   if (name.length > MAX_PACK_TEXT || author.length > MAX_PACK_TEXT) {
-    return reply(`*⚠️ Nombre o autor demasiado largo*\n\nEl nombre y el autor admiten hasta ${MAX_PACK_TEXT} letras cada uno.`);
+    return reply(`*⚠️ Nombre o autor demasiado largo*\n\nEl nombre y el autor admiten hasta ${MAX_PACK_TEXT} letras cada uno.`, { failed: true });
   }
   setSetting('packName', name);
   setSetting('packAuthor', author);
@@ -218,7 +218,7 @@ function setDuration(reply, arg, arg2) {
   }
   const n = /^\d+s?$/.test(arg) ? parseInt(arg, 10) : NaN;
   if (!(n >= STICKER_SECONDS.min && n <= STICKER_SECONDS.max)) {
-    return reply(`*⚠️ Duración inválida*\n\nIntroduce un número entre ${STICKER_SECONDS.min} y ${STICKER_SECONDS.max} segundos.\n\n_Ejemplo:_ \`#duracion 20\``);
+    return reply(`*⚠️ Duración inválida*\n\nIntroduce un número entre ${STICKER_SECONDS.min} y ${STICKER_SECONDS.max} segundos.\n\n_Ejemplo:_ \`#duracion 20\``, { failed: true });
   }
   setSetting('stickerSeconds', n);
   const forAll = getSetting('longForAll') === true;
