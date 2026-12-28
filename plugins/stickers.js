@@ -450,15 +450,26 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, withSou
   try {
     sendReaction(sock, message, '⏳');
     const { body: cleanBody, full } = parseLinkBody(body);
-    const downloaded = await downloadLink(link);
+    const overlayText = parseOverlayText(cleanBody);
+    const downloaded = await downloadLink(link, full);
     input = downloaded.file;
     if (withSound && !downloaded.isVideo) return await fail('*ⓘ El enlace contiene una imagen*\n\nUtiliza `#s` para crear el sticker. El comando `#s+a` requiere un video con audio.');
 
+    if (downloaded.webp) {
+      if (!overlayText) {
+        const sticker = await addExifMetadata(downloaded.webp, creatorName);
+        await withUploadRetry(sock, () => sock.sendMessage(message.key.remoteJid,
+          { sticker, secureMetaServiceLabel: true }, { quoted: message }));
+        return sendReaction(sock, message, '✅');
+      }
+      input = filepathTemp('stk_image', '.webp');
+      await fs.writeFile(input, downloaded.webp);
+    }
     await withQueueNotice(queueReply(reply), async () => {
-      const preFilter = await buildLinkFilter(input, full);
+      const preFilter = downloaded.webp ? null : await buildLinkFilter(input, full);
       await makeAndSendSticker({
         sock, message, reply, input, isVideo: downloaded.isVideo,
-        overlayText: parseOverlayText(cleanBody), withSound, creatorName, preFilter, maxSeconds,
+        overlayText, withSound, creatorName, preFilter, maxSeconds,
       });
     });
   } catch (error) {
@@ -503,7 +514,7 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
   if (!media) {
     return fail(withSound
       ? '*Sticker con audio*\n\nResponde a un video con `#s+a` o envía `#s+a <link>`.'
-      : '*Crear sticker*\n\nResponde a una imagen o video con `#s`, o envía `#s <link>`.\n\n_Instagram (publicaciones y reels)._');
+      : '*Crear sticker*\n\nResponde a una imagen o video con `#s`, o envía `#s <link>`.\n\n_Instagram público o imagen HTTPS directa (JPG, PNG o WebP)._');
   }
   if (media.invalid) return fail('*⚠️ Formato no compatible*\n\nEnvía una imagen, un video o un GIF e inténtalo de nuevo.');
   if (media.unsupported) return fail('*⚠️ Formato no compatible*\n\nFormatos admitidos:\n› Imágenes: JPG, PNG, GIF, WEBP y BMP.\n› Videos: MP4, WEBM, MOV, AVI y 3GP.');

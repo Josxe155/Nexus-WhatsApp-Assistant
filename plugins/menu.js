@@ -15,9 +15,9 @@ const CREATE_MENU = [
   '› *#s <link>*',
   '   Sticker desde un enlace.',
   '› *#s <link> completo*',
-  '   Video sin recortar.',
+  '   Imagen o video sin recortar.',
   '',
-  '_Enlaces compatibles:_ publicaciones y reels públicos de Instagram.',
+  '_Enlaces compatibles:_ publicaciones y reels públicos de Instagram o enlaces HTTPS directos a JPG, PNG y WebP estáticos (8 MiB).',
   '',
 ];
 

@@ -39,6 +39,13 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 | `#menu` | Mostrar menú de stickers, edición y conversión |
 | `#s` / `#sticker` / `#stiker` | Crear sticker |
 | `#s+a` | Crear sticker de video con sonido |
+| `#s <enlace>` | Crear un sticker cuadrado desde una imagen o publicación compatible |
+| `#s <enlace> completo` | Conservar la imagen entera con márgenes transparentes |
+| `#s <enlace> "Hola"` | Añadir texto al sticker |
+
+**Stickers desde enlaces.** Usa por ejemplo `#s https://raw.githubusercontent.com/github/explore/main/topics/nodejs/nodejs.png completo`. [Sharp](https://github.com/lovell/sharp) (Apache-2.0) convierte imágenes estáticas JPG, PNG y WebP en stickers WebP de 512 × 512. El enlace HTTPS debe responder directamente con la imagen, sin redirecciones ni inicio de sesión. Se aceptan hasta 8 MiB y 16 megapíxeles. El bot comprueba la dirección pública con [ipaddr.js](https://github.com/whitequark/ipaddr.js) y permite hasta tres conversiones de enlaces de imagen a la vez. El propietario puede usar `#s-links off` y `#s-links on`.
+
+Para publicaciones y reels públicos de Instagram se usa [Instaloader](https://github.com/instaloader/instaloader). Docker lo instala junto con FFmpeg. Fuera de Docker, instala Instaloader en el PATH o define `INSTALOADER_PATH`. Instagram puede bloquear descargas o exigir inicio de sesión. Para reels con audio usa `#s+a <enlace>`.
 
 La IA no procesa mensajes ni responde en grupos, incluso para el propietario y con el modo de voz activo. El chatbot automático y los demás comandos no responden en grupos. Se conservan las restricciones de los grupos autorizados y los límites del bot. La atención en privado mantiene su funcionamiento. Una invocación escrita @Nexus o una cita no habilitan grupos. Los controles de acceso a grupos autorizados y los límites de stickers son independientes de los modos de la IA.
 
