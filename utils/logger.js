@@ -1,3 +1,4 @@
+const { formatConsole } = require('./serverConsole');
 const winston = require('winston');
 const path = require('path');
 const fs = require('fs');
@@ -20,14 +21,10 @@ const logger = winston.createLogger({
     new winston.transports.File({ ...fileOpts, filename: path.join(logsDir, 'error.log'), level: 'error' }),
     new winston.transports.File({ ...fileOpts, filename: path.join(logsDir, 'combined.log') }),
     new winston.transports.Console({
+      level: ['warn', 'error'].includes(process.env.NEXUS_CONSOLE_LEVEL) ? process.env.NEXUS_CONSOLE_LEVEL : 'info',
       format: winston.format.combine(
         winston.format((info) => (info.fileOnly ? false : info))(),
-        winston.format.timestamp({ format: () => new Date().toISOString().slice(11, 19) + ' UTC' }),
-        winston.format.printf(({ level, message, timestamp, stack }) => {
-          const tag = ({ info: 'INFO', warn: 'AVISO', error: 'ERROR', debug: 'DEBUG' })[level] || level.toUpperCase();
-          const line = `[${timestamp}] [NEXUS] [${tag}] ${message}`;
-          return stack ? `${line}\n${stack}` : line;
-        })
+        winston.format.printf(info => formatConsole(info))
       ),
     }),
   ],

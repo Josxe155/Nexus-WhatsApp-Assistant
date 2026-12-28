@@ -3,8 +3,9 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { resolveFfmpegPath } = require('./ffmpegBin');
-const { getSetting } = require('../config/settings');
+const { resolveFfmpegPath, resolveFfprobePath } = require('./ffmpegBin');
+const { STICKER_LIMIT_TEXT } = require('./rateLimit');
+const { getSetting, stickerSeconds } = require('../config/settings');
 
 const useColor = !!process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code, text) => (useColor ? `\x1b[${code}m${text}\x1b[0m` : text);
@@ -29,9 +30,9 @@ function wrap(text, width) {
 
 function toolStatus(file, args) {
   return new Promise((resolve) => {
-    execFile(file, args, { timeout: 15000 }, (err) => {
+    execFile(file, args, { timeout: 2000, maxBuffer: 65536 }, (err) => {
       if (!err) return resolve('OK');
-      resolve(err.code === 'ENOENT' ? 'no instalado' : 'sin respuesta');
+      resolve(err.code === 'ENOENT' ? 'no instalado' : err.killed ? 'sin respuesta' : 'error al ejecutar');
     });
   });
 }
@@ -73,30 +74,43 @@ function linksText() {
 }
 
 function limitsText() {
-  return getSetting('rateLimit') === false ? '10 comandos / 10 s por persona' : 'Activados';
+  return getSetting('rateLimit') === false ? 'Cuota desactivada' : STICKER_LIMIT_TEXT + ' por persona entre todos los chats';
 }
 
 async function printBanner() {
-  const ffmpeg = await toolStatus(resolveFfmpegPath(), ['-version']);
+  const local = path.join(ROOT, 'bin', 'instaloader');
+  const [ffmpeg, probe, tiktok, instagram] = await Promise.all([
+    toolStatus(resolveFfmpegPath(), ['-version']),
+    toolStatus(resolveFfprobePath(), ['-version']),
+    toolStatus(process.env.YT_DLP_PATH || 'yt-dlp', ['--version']),
+    toolStatus(process.env.INSTALOADER_PATH || (fs.existsSync(local) ? local : 'instaloader'), ['--version']),
+  ]);
   const columns = process.stdout.isTTY ? process.stdout.columns - 1 : 0;
   const bar = (text) => paint('2', text);
   const status = (text) => text
     .replace(/\bOK\b/g, paint('32', 'OK'))
-    .replace(/no instalado|sin respuesta/g, (m) => paint('33', m));
+    .replace(/no instalado|sin respuesta|error al ejecutar/g, (m) => paint('33', m));
   const row = (label, value) => wrap(value, columns && columns - 21)
     .map((part, i) => `${bar('│')} ${(i ? '' : label).padEnd(19)}${status(part)}`);
-  const title = wrap(`NEXUS WHATSAPP ASSISTANT${version()}`, columns && columns - 3)
+  const title = wrap(`NEXUS WHATSAPP ASSISTANT v${require('../package.json').version}${version()}`, columns && columns - 3)
     .map((part, i) => `${bar(i ? '│ ' : '╭─')} ${part}`);
   console.log([
     ...title,
-    ...row('Runtime', `Node.js ${process.versions.node}`),
-    ...row('Dispositivo', 'Nexus'),
-    ...row('Motor multimedia', `ffmpeg: ${ffmpeg}`),
+    ...row('Servidor', `Node.js ${process.versions.node} · ${process.platform}/${process.arch} · registros en UTC`),
+    ...row('WhatsApp', 'Inicio de conexión pendiente'),
+    `${bar('├─')} Herramientas locales`,
+    ...row('Multimedia', `FFmpeg ${ffmpeg} · FFprobe ${probe}`),
+    ...row('TikTok', `yt-dlp ${tiktok}`),
+    ...row('Instagram', `Instaloader ${instagram}`),
     `${bar('├─')} Creador de stickers`,
     ...row('Grupos', groupsText()),
     ...row('Privados', privateText()),
     ...row('Límites', limitsText()),
-    ...row('Stickers links', linksText()),
+    ...row('Duración máxima', `Usuarios ${stickerSeconds(false)} s · Dueño ${stickerSeconds(true)} s`),
+    ...row('Enlaces', linksText()),
+    `${bar('├─')} Nexus Chat`,
+    ...row('Conversaciones', 'Solo en privado, según permisos y modo del dueño'),
+    ...row('Grupos', 'Desactivados'),
     bar(`╰${'─'.repeat(Math.max(10, Math.min(38, (columns || 39) - 1)))}`),
     '',
   ].join('\n'));
