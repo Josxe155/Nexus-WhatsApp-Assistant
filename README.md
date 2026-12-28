@@ -45,9 +45,9 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 
 **Stickers de TikTok.** En TikTok pulsa Compartir → Copiar enlace y pega el enlace después de `#s`. Se admiten enlaces HTTPS de videos públicos individuales, incluidos `vm.tiktok.com`, `vt.tiktok.com` y `www.tiktok.com/t/`.
 
-- `#s <enlace>` crea un sticker animado cuadrado.
+- `#s <enlace>` crea un sticker animado cuadrado con el audio del TikTok si está disponible.
 - `#s <enlace> completo` conserva el encuadre vertical.
-- `#s <enlace> "Hola"` añade texto. Con `#s+a <enlace>` se adjunta el audio si está disponible.
+- `#s <enlace> "Hola"` añade texto. El audio también se conserva con texto o con `completo`. Puedes seguir usando `#s+a`. Si no se puede extraer el sonido, Nexus avisa y envía el sticker sin audio.
 
 Docker incluye [yt-dlp](https://github.com/yt-dlp/yt-dlp). Fuera de Docker, instala `yt-dlp` en el PATH o apunta `YT_DLP_PATH` a su ejecutable. Se descargan hasta dos videos a la vez, con un máximo de 50 MiB y 90 segundos de espera por descarga. Se aplica el límite de duración de stickers del bot. No se usan cuentas ni cookies de sesión. TikTok puede limitar el acceso desde el servidor. No se admiten perfiles, directos ni álbumes.
 

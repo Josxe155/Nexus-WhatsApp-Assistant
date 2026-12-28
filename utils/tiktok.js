@@ -64,7 +64,7 @@ async function downloadTikTok(value) {
     }, fs.createWriteStream(file, { flags: 'wx', mode: 0o600 }));
     const [code] = await Promise.all([exit, copy]);
     if (code !== 0 || !size) throw failure('No pude descargar el video de TikTok. Comprueba que sea público y esté disponible sin iniciar sesión.');
-    return { file, isVideo: true };
+    return { file, isVideo: true, source: 'tiktok' };
   } catch (error) {
     child?.kill('SIGKILL');
     if (copy) await copy.catch(() => {});

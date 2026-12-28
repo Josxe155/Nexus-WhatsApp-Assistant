@@ -13,7 +13,7 @@ const CREATE_MENU = [
   '› *#s+a*',
   '   Sticker de video con sonido.',
   '› *#s <link>*',
-  '   Pega un enlace de TikTok para crear un sticker.',
+  '   TikTok con sonido automático si hay audio disponible.',
   '› *#s <link> completo*',
   '   Imagen o video sin recortar.',
   '',

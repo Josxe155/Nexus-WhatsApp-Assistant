@@ -427,7 +427,7 @@ async function makeAndSendSticker({
     await withUploadRetry(sock, () => sendSoundSticker(sock, jid, { sticker, ...sound }, { quoted: message }));
     return sendReaction(sock, message, '✅');
   }
-  if (withSound) await reply('*ⓘ Video sin audio*\n\nEl video no contiene audio. Se convertirá en un sticker normal.');
+  if (withSound) await reply('*ⓘ Video sin audio*\n\nNo pude extraer una pista de audio utilizable. Enviaré el sticker sin sonido.');
 
   await Promise.all([
     withUploadRetry(sock, () => sock.sendMessage(jid, { sticker, secureMetaServiceLabel: true }, { quoted: message })),
@@ -469,7 +469,7 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, withSou
       const preFilter = downloaded.webp ? null : await buildLinkFilter(input, full);
       await makeAndSendSticker({
         sock, message, reply, input, isVideo: downloaded.isVideo,
-        overlayText, withSound, creatorName, preFilter, maxSeconds,
+        overlayText, withSound: withSound || downloaded.source === 'tiktok', creatorName, preFilter, maxSeconds,
       });
     });
   } catch (error) {

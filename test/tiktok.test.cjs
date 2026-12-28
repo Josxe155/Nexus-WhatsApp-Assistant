@@ -60,3 +60,28 @@ test('aplica el límite incluso si se desconoce el tamaño de la descarga',async
   fakeDownload(t,Array(51).fill(Buffer.alloc(1024*1024)),0);
   await assert.rejects(downloadLink(short),e=>e.userMsg.includes('50 MiB'));
 });
+
+test('#s con enlace de TikTok adjunta audio Opus al sticker animado', async t => {
+  const { resolveFfmpegPath, resolveFfprobePath } = require('../utils/ffmpegBin');
+  for (const bin of [resolveFfmpegPath(), resolveFfprobePath()]) {
+    if (childProcess.spawnSync(bin, ['-version']).error?.code === 'ENOENT') {
+      return t.skip('Requiere FFmpeg y FFprobe');
+    }
+  }
+  const plugin = require('../plugins/stickers');
+  const video = childProcess.execFileSync(resolveFfmpegPath(), [
+    '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=128x96:duration=1',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:v', 'mpeg4',
+    '-c:a', 'aac', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1',
+  ]);
+  fakeDownload(t, [video], 0);
+  const sent = [], replies = [];
+  const sock = { sendMessage: async (_, content) => { sent.push(content); } };
+  await plugin.handler({key:{remoteJid:'123@lid',id:'sample'},message:{conversation:'#s '+short}},
+    sock, text => replies.push(text));
+  assert.deepEqual(replies, []);
+  const payload = sent.find(item => item.sticker);
+  assert.ok(payload?.sticker.includes(Buffer.from('ANIM')));
+  assert.ok(payload.sound?.includes(Buffer.from('OpusHead')));
+  assert.equal(sent.at(-1).react.text, '✅');
+});
