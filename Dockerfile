@@ -9,6 +9,8 @@ RUN apt-get update \
     && /opt/instagram/bin/pip install --no-cache-dir instaloader==4.16.1 \
     && rm -rf /var/lib/apt/lists/*
 
+RUN /opt/instagram/bin/pip install --no-cache-dir yt-dlp==2026.12.12
+ENV YT_DLP_PATH=/opt/instagram/bin/yt-dlp
 ENV INSTALOADER_PATH=/opt/instagram/bin/instaloader
 
 COPY package.json package-lock.json ./

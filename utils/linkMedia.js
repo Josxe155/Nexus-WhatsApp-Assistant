@@ -1,6 +1,6 @@
 'use strict';
 
-// Descargas de stickers desde publicaciones públicas de Instagram mediante instaloader.
+const { isTikTok, canonicalVideo, downloadTikTok } = require('./tiktok');
 const { imageSticker, isImageUrl } = require('./imageLink');
 const { execFile } = require('child_process');
 const { existsSync } = require('fs');
@@ -16,11 +16,11 @@ const CROPDETECT_TIMEOUT_MS = 30 * 1000;
 const BORDER_MIN_PX = 8;
 const TOP_BIAS = 0.2;
 const INSTAGRAM_HOSTS = ['instagram.com', 'instagr.am'];
-const SITES_TEXT = 'Instagram o un enlace HTTPS directo a una imagen JPG, PNG o WebP';
+const SITES_TEXT = 'TikTok, Instagram o un enlace HTTPS directo a una imagen JPG, PNG o WebP';
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 const IG_SHORTCODE_RE = /\/(?:p|reels?|tv)\/([A-Za-z0-9_-]{5,})/;
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp']);
-const MISSING_MSG = '*⚙️ Descargas de enlaces no disponibles*\n\nUsa una publicación pública de Instagram o un enlace HTTPS directo a una imagen JPG, PNG o WebP.';
+const MISSING_MSG = '*⚙️ Descargas de enlaces no disponibles*\n\nUsa un video público de TikTok, una publicación de Instagram o un enlace HTTPS directo a una imagen JPG, PNG o WebP.';
 const IG_MISSING_MSG = '*⚙️ Descargas de Instagram no disponibles*\n\nFalta instalar instaloader en el bot.';
 const DOWNLOAD_TIMEOUT_MSG = '*❌ Tiempo de descarga agotado*\n\nEl enlace tardó demasiado en descargarse. Prueba con otro.';
 const VIDEO_TOO_BIG_MSG = '*⚠️ Límite de tamaño del video excedido*\n\nEl video supera el límite de *50 MB*.';
@@ -55,7 +55,7 @@ function hostMatches(url, hosts) {
 }
 
 function isInstagramLink(url) { return hostMatches(url, INSTAGRAM_HOSTS); }
-function isAllowedLink(url) { return isInstagramLink(url) || isImageUrl(url); }
+function isAllowedLink(url) { return isTikTok(url) ? !!canonicalVideo(url) : isInstagramLink(url) || isImageUrl(url); }
 function findLink(text) {
   const match = String(text || '').match(URL_RE);
   return match ? match[0] : null;
@@ -74,6 +74,7 @@ function instaloaderPath() {
 }
 
 async function missingToolMsg(url) {
+  if (isTikTok(url)) return null;
   if (!isInstagramLink(url)) return isImageUrl(url) ? null : MISSING_MSG;
   if (instaloaderMissing && Date.now() - lastCheck >= RECHECK_MS) {
     lastCheck = Date.now();
@@ -87,6 +88,7 @@ async function missingToolMsg(url) {
 
 async function downloadLink(url, full = false) {
   if (!/^https?:\/\//i.test(url)) throw Object.assign(new Error('link inválido'), { userMsg: '*⚠️ Enlace inválido*\n\nComprueba que el enlace esté escrito correctamente.' });
+  if (isTikTok(url)) return downloadTikTok(url);
   if (!isAllowedLink(url)) throw Object.assign(new Error(`sitio no permitido: ${url}`), { userMsg: `*⚠️ Sitio no permitido*\n\nUtiliza una publicación de ${SITES_TEXT}.` });
   if (isInstagramLink(url)) return downloadInstagram(url);
   return { webp: await imageSticker(url, full), isVideo: false };

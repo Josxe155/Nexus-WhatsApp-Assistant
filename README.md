@@ -43,7 +43,15 @@ En grupos, el punto de entrada `index.js` solo admite los siguientes comandos ex
 | `#s <enlace> completo` | Conservar la imagen entera con márgenes transparentes |
 | `#s <enlace> "Hola"` | Añadir texto al sticker |
 
-**Stickers desde enlaces.** Usa por ejemplo `#s https://raw.githubusercontent.com/github/explore/main/topics/nodejs/nodejs.png completo`. [Sharp](https://github.com/lovell/sharp) (Apache-2.0) convierte imágenes estáticas JPG, PNG y WebP en stickers WebP de 512 × 512. El enlace HTTPS debe responder directamente con la imagen, sin redirecciones ni inicio de sesión. Se aceptan hasta 8 MiB y 16 megapíxeles. El bot comprueba la dirección pública con [ipaddr.js](https://github.com/whitequark/ipaddr.js) y permite hasta tres conversiones de enlaces de imagen a la vez. El propietario puede usar `#s-links off` y `#s-links on`.
+**Stickers de TikTok.** En TikTok pulsa Compartir → Copiar enlace y pega el enlace después de `#s`. Se admiten enlaces HTTPS de videos públicos individuales, incluidos `vm.tiktok.com`, `vt.tiktok.com` y `www.tiktok.com/t/`.
+
+- `#s <enlace>` crea un sticker animado cuadrado.
+- `#s <enlace> completo` conserva el encuadre vertical.
+- `#s <enlace> "Hola"` añade texto. Con `#s+a <enlace>` se adjunta el audio si está disponible.
+
+Docker incluye [yt-dlp](https://github.com/yt-dlp/yt-dlp). Fuera de Docker, instala `yt-dlp` en el PATH o apunta `YT_DLP_PATH` a su ejecutable. Se descargan hasta dos videos a la vez, con un máximo de 50 MiB y 90 segundos de espera por descarga. Se aplica el límite de duración de stickers del bot. No se usan cuentas ni cookies de sesión. TikTok puede limitar el acceso desde el servidor. No se admiten perfiles, directos ni álbumes.
+
+**Stickers desde enlaces de imagen.** Usa por ejemplo `#s https://raw.githubusercontent.com/github/explore/main/topics/nodejs/nodejs.png completo`. [Sharp](https://github.com/lovell/sharp) (Apache-2.0) convierte imágenes estáticas JPG, PNG y WebP en stickers WebP de 512 × 512. El enlace HTTPS debe responder directamente con la imagen, sin redirecciones ni inicio de sesión. Se aceptan hasta 8 MiB y 16 megapíxeles. El bot comprueba la dirección pública con [ipaddr.js](https://github.com/whitequark/ipaddr.js) y permite hasta tres conversiones de enlaces de imagen a la vez. El propietario puede usar `#s-links off` y `#s-links on`.
 
 Para publicaciones y reels públicos de Instagram se usa [Instaloader](https://github.com/instaloader/instaloader). Docker lo instala junto con FFmpeg. Fuera de Docker, instala Instaloader en el PATH o define `INSTALOADER_PATH`. Instagram puede bloquear descargas o exigir inicio de sesión. Para reels con audio usa `#s+a <enlace>`.
 

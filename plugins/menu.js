@@ -13,11 +13,11 @@ const CREATE_MENU = [
   '› *#s+a*',
   '   Sticker de video con sonido.',
   '› *#s <link>*',
-  '   Sticker desde un enlace.',
+  '   Pega un enlace de TikTok para crear un sticker.',
   '› *#s <link> completo*',
   '   Imagen o video sin recortar.',
   '',
-  '_Enlaces compatibles:_ publicaciones y reels públicos de Instagram o enlaces HTTPS directos a JPG, PNG y WebP estáticos (8 MiB).',
+  '_Enlaces compatibles:_ videos públicos de TikTok (incluidos enlaces cortos), publicaciones y reels públicos de Instagram o enlaces HTTPS directos a JPG, PNG y WebP estáticos (8 MiB).',
   '',
 ];
 

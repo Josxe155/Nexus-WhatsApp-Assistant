@@ -514,7 +514,7 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
   if (!media) {
     return fail(withSound
       ? '*Sticker con audio*\n\nResponde a un video con `#s+a` o envía `#s+a <link>`.'
-      : '*Crear sticker*\n\nResponde a una imagen o video con `#s`, o envía `#s <link>`.\n\n_Instagram público o imagen HTTPS directa (JPG, PNG o WebP)._');
+      : '*Crear sticker*\n\nResponde a una imagen o video con `#s`, o envía `#s <link>`.\n\n_Video público de TikTok, Instagram público o imagen HTTPS directa (JPG, PNG o WebP)._');
   }
   if (media.invalid) return fail('*⚠️ Formato no compatible*\n\nEnvía una imagen, un video o un GIF e inténtalo de nuevo.');
   if (media.unsupported) return fail('*⚠️ Formato no compatible*\n\nFormatos admitidos:\n› Imágenes: JPG, PNG, GIF, WEBP y BMP.\n› Videos: MP4, WEBM, MOV, AVI y 3GP.');
