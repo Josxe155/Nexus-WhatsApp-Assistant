@@ -1,28 +1,93 @@
-LICENCIA NEXUS
-Versión 1.0 — diciembre de 2026
+LICENCIA NWA — DERECHOS RESERVADOS
+Versión 1.1
 
-Copyright (c) 2026 Alexander Alvarado.
+Copyright © 2026 Alexander Alvarado.
 Todos los derechos reservados.
 
-1. Alcance
-Esta licencia se aplica exclusivamente al código fuente, documentación y demás materiales originales de Nexus WhatsApp Assistant (NWA) cuyos derechos pertenezcan a Alexander Alvarado, salvo que un archivo indique expresamente otra licencia aplicable.
+1. Material cubierto
 
-2. Consulta pública
-El código se publica para su consulta y revisión. La visibilidad pública no constituye una autorización general para utilizar, copiar, ejecutar, modificar, adaptar, distribuir, sublicenciar, vender o desplegar el software.
+Esta licencia se aplica al código fuente, la documentación y los demás
+materiales originales de Nexus WhatsApp Assistant (NWA) sobre los que
+Alexander Alvarado sea titular de los derechos, salvo que el material
+indique expresamente otra licencia aplicable. La titularidad de código,
+nombres, gráficos, fotografías y otros materiales ajenos corresponde a
+sus respectivos titulares.
 
-3. Permisos
-Salvo los usos permitidos por la legislación aplicable y las funcionalidades que los términos de GitHub autorizan a sus usuarios (incluido visualizar y realizar forks dentro del servicio), cualquier uso de los materiales originales que requiera autorización del titular debe contar con su permiso previo y escrito. No se concede ninguna licencia sobre marcas, identidad visual o nombres comerciales de Nexus.
+2. Consulta en GitHub
 
-4. Derechos de terceros
-Las dependencias, aportaciones y materiales de terceros conservan sus respectivas licencias y avisos de copyright. Esta licencia no restringe derechos concedidos por sus titulares ni modifica permisos relativos a versiones anteriormente distribuidas bajo otras licencias válidas.
+El repositorio se ofrece al público para consulta y revisión. La
+visibilidad pública del repositorio no concede una licencia general
+para usar, reproducir, ejecutar, desplegar, modificar o redistribuir
+los materiales originales de NWA. Esta licencia no restringe los
+derechos que la ley reconoce a los usuarios ni los permisos de
+visualización y bifurcación dentro de GitHub que resulten de los
+términos aplicables de la plataforma.
 
-5. Conservación de avisos
-Toda copia autorizada deberá conservar los avisos de copyright, atribución y licencia aplicables. No se permite atribuirse la autoría del software original ni sugerir sin autorización que un proyecto derivado es oficial o está respaldado por Nexus.
+3. Usos sujetos a autorización
 
-6. Garantías y responsabilidad
-En la medida permitida por la ley, el software se ofrece tal cual, sin garantías expresas ni implícitas. El titular no se responsabiliza de daños derivados de su uso, salvo en los casos en que la ley disponga lo contrario.
+Cuando el uso esté reservado al titular por la legislación aplicable,
+se requiere su permiso previo y por escrito para copiar, ejecutar,
+desplegar, adaptar, editar, traducir, integrar en otro producto,
+publicar, distribuir, sublicenciar, vender o explotar comercialmente
+los materiales cubiertos por esta licencia. El mismo requisito se
+aplica a la redistribución de una versión modificada o con un nombre
+distinto.
 
-7. Solicitudes de autorización
-Los permisos adicionales deben solicitarse al titular a través de los canales oficiales del proyecto.
+Una autorización se limita al material, al alcance y a las condiciones
+que el titular haya indicado por escrito. En toda copia autorizada
+deben conservarse los avisos aplicables de autoría, derechos de autor,
+licencia y atribución. Se prohíbe atribuirse falsamente la autoría o
+suprimir avisos de titularidad en contra de la ley o de las condiciones
+de la autorización.
 
-Esta es una licencia de código visible con derechos reservados; no es una licencia de código abierto.
+4. Nombre, logotipos e identidad visual
+
+Esta licencia no otorga permiso para usar el nombre Nexus WhatsApp
+Assistant, la denominación NWA, sus logotipos, imágenes propias ni
+otros elementos de identidad visual en la medida en que estén
+protegidos y sean de titularidad del proyecto. Se requiere permiso
+previo y por escrito cuando su reproducción, modificación o uso esté
+reservado al titular.
+
+No se autoriza retirar o reemplazar elementos de identidad para
+presentar una copia como propia ni presentar una versión, servicio o
+distribución como oficial, patrocinada o aprobada por NWA sin permiso.
+Las referencias descriptivas lícitas al proyecto y los demás usos
+permitidos por la ley quedan a salvo.
+
+5. Componentes de terceros y permisos anteriores
+
+El código procedente de BotStickers conserva la licencia MIT y su
+aviso de derechos de autor en LICENSE-BotStickers. Las dependencias,
+recursos y demás materiales de terceros conservan sus licencias y
+avisos. Consulta NOTICE.md para las atribuciones conocidas.
+
+Ninguna disposición de esta licencia modifica permisos válidos ya
+concedidos, restringe derechos otorgados por licencias de terceros ni
+revoca licencias válidas bajo las que se hubieran distribuido versiones
+anteriores. Si un material está bajo una licencia distinta, se aplican
+los términos de esa licencia a ese material.
+
+6. Infracciones y solicitudes de permiso
+
+El titular se reserva el derecho a documentar y denunciar ante la
+plataforma correspondiente las infracciones de sus derechos, solicitar
+la retirada del material infractor y ejercer las acciones legales y
+demás recursos que procedan conforme a la ley. Las denuncias se
+refieren a infracciones de derechos, con sujeción a las autorizaciones,
+excepciones y licencias aplicables.
+
+Las solicitudes de permiso y los reportes pueden dirigirse al titular
+por los canales oficiales del proyecto. Una solicitud no constituye
+por sí misma una autorización.
+
+7. Garantías y responsabilidad
+
+En la medida permitida por la ley, el material se proporciona tal cual,
+sin garantías expresas ni implícitas. El titular limita su
+responsabilidad en la medida autorizada por la ley. Esta cláusula no
+excluye derechos, garantías o responsabilidades que legalmente no sean
+renunciables.
+
+La Licencia NWA reserva los derechos sobre el material original
+cubierto y no es una licencia de código abierto.
