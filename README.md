@@ -103,7 +103,7 @@ La consola separa **🎙️ NEXUS** de **🧩 STICKERS** y muestra la versión, 
 | `FORCE_COLOR=1` | Activa el color en una consola de hosting compatible. |
 | `BOT_DEBUG_RECEIVE=1` | Amplía el diagnóstico de recepción con el tipo y tamaño de los lotes. |
 
-El heartbeat registra el estado en Realtime Database cada cinco minutos y ante cambios de conexión. Cuando existe un registro administrativo disponible, el aviso periódico de WhatsApp se programa cada cinco horas e indica conexión, estado de las bases, tiempo activo y memoria RSS. Para detectar un proceso completamente detenido hace falta supervisión externa.
+El heartbeat registra el estado en Realtime Database cada cinco minutos y ante cambios de conexión. Cuando existe un registro administrativo disponible, el aviso periódico de WhatsApp se programa cada cinco horas e indica conexión, estado de las bases, tiempo activo del proceso en horas y minutos (por ejemplo, `25 h 07 min`) y memoria RSS. El heartbeat de Realtime Database conserva los segundos y también incluye `uptimeFormatted`; el contador se reinicia únicamente al reiniciarse el proceso, no por una reconexión de WhatsApp. Para detectar un proceso completamente detenido hace falta supervisión externa.
 
 ### Firebase y datos
 

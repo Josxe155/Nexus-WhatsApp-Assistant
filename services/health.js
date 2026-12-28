@@ -7,9 +7,14 @@ function updateConnection(open,code){
  since=connected?Date.now():null;
  if(runTick)void runTick();
 }
+function formatUptime(seconds){
+ const minutes=Math.floor(seconds/60);
+ return Math.floor(minutes/60)+' h '+String(minutes%60).padStart(2,'0')+' min';
+}
 function snapshot(){
  const mem=process.memoryUsage();
- return {connected,uptimeSeconds:Math.round(process.uptime()),memoryMiB:Math.round(mem.rss/1048576),lastWrite,lastError,since,disconnectCode,disconnectedAt};
+ const uptimeSeconds=Math.floor(process.uptime());
+ return {connected,uptimeSeconds,uptimeFormatted:formatUptime(uptimeSeconds),memoryMiB:Math.round(mem.rss/1048576),lastWrite,lastError,since,disconnectCode,disconnectedAt};
 }
 function startHeartbeat({getDb,logger=console,interval=300000,notify=null,canNotify=async()=>true,noticeInterval=18000000,checkFirestore}){
  if(timer)return;
@@ -39,15 +44,13 @@ function startHeartbeat({getDb,logger=console,interval=300000,notify=null,canNot
     clearTimeout(timeout);
    }
   }
-  const minutes = Math.floor(s.uptimeSeconds / 60);
-  const uptime = Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min';
   const lines = [
    '💓 *Nexus | Estado de salud*',
    '🟢 KataBump: proceso activo',
    '📱 WhatsApp: ' + (connected ? 'conectado' : 'desconectado'),
    '🔥 Realtime Database: OK',
    '🗂️ Firestore: ' + firestore,
-   '⏱️ Tiempo activo: ' + uptime,
+   '⏱️ Tiempo activo: ' + s.uptimeFormatted,
    '💾 Memoria RSS: ' + s.memoryMiB + ' MiB',
   ];
   if (disconnectedAt) {
@@ -62,7 +65,7 @@ function startHeartbeat({getDb,logger=console,interval=300000,notify=null,canNot
   try{
    const db=await getDb();
    const s=snapshot();
-   await db.ref('nexus/health/heartbeat').set({updatedAt:Date.now(),connected:s.connected,uptimeSeconds:s.uptimeSeconds,memoryMiB:s.memoryMiB,disconnectCode:s.disconnectCode,disconnectedAt:s.disconnectedAt});
+   await db.ref('nexus/health/heartbeat').set({updatedAt:Date.now(),connected:s.connected,uptimeSeconds:s.uptimeSeconds,uptimeFormatted:s.uptimeFormatted,memoryMiB:s.memoryMiB,disconnectCode:s.disconnectCode,disconnectedAt:s.disconnectedAt});
    lastWrite=Date.now();
    if(lastError)logger.info?.('[Salud] Escritura del heartbeat en Realtime Database recuperada.');
    lastError=false;
