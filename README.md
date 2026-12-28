@@ -32,11 +32,26 @@ Conversaciones privadas, voz, visión, recados y herramientas útiles en un solo
 
 ## 🛡️ Protección de grupos
 
-En grupos, el punto de entrada `index.js` solo admite los siguientes comandos explícitos:
+**Chatbot Nexus.** Solo conversa en privado. Ni los permisos de stickers, ni una mención, ni responder a un mensaje activan la IA en un grupo. El registro administrativo verifica al propietario y ejecuta controles sin llamar al chatbot.
+
+**Creador de stickers.** Para administrarlo, envía `#menu-owner` por privado o desde la cuenta vinculada en el registro verificado. Los siguientes controles se aplican únicamente al creador.
+
+| Comando del dueño | Efecto |
+| --- | --- |
+| `#grupos on` / `#grupos off` | Activa o pausa los comandos de stickers en grupos, incluso para el dueño. Conserva la selección. |
+| `#listagrupos` | Muestra los números y la selección guardada. |
+| `#permitir 2` / `#quitar 2` | Añade o quita el grupo 2. Tras la primera selección solo están permitidos los grupos elegidos. Quitar el último deja la selección vacía. |
+| `#grupos todos` | Permite todos los grupos cuando el acceso está activo. |
+| `#privado on` / `#privado off` | Controla el acceso de los usuarios al creador en privado. La IA conserva su propio modo y sus pausas. |
+| `#limites on` / `#limites off` | Activa o desactiva la cuota de stickers. También se acepta `#limite`. Sin argumento muestra el estado. |
+
+Con los límites activos, cada persona, incluido el dueño, puede crear **5 stickers en 60 segundos y 15 en una hora**. Se suman sus envíos en privado y en todos los grupos. Las conversiones en curso reservan un cupo y los fallos lo liberan. Las cuotas se guardan en memoria por instancia y se reinician al reiniciar el proceso. El interruptor se conserva en los ajustes. Con los límites apagados sigue activa la protección básica contra ráfagas.
+
+En grupos habilitados se admiten los siguientes comandos de creación:
 
 | Comando | Función |
 | --- | --- |
-| `#menu` | Mostrar menú de stickers, edición y conversión |
+| `#menu` / `#comandos` | Mostrar el menú de stickers del chat. Edición y conversión solo en privado. |
 | `#sticker` / `#stiker` | Crear un sticker sin sonido desde un archivo adjunto o citado |
 | `#s+a` | Enviar un video de WhatsApp con este comando en la descripción o responder al video para crear un sticker con sonido |
 | `#s <enlace>` | Crear un sticker cuadrado desde una imagen o publicación compatible |

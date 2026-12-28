@@ -103,6 +103,7 @@ async function buildSoundSticker(sock, message, reply, { sticker, audio }, secon
     }
     await withUploadRetry(sock, () => sendSoundSticker(sock, message.key.remoteJid, { sticker, ...sound }, { quoted: message }));
     await sendReaction(sock, message, '✅');
+    return true;
   } catch (e) {
     logger.error(`[#s-audio] ${e?.stack || e}`);
     await sendReaction(sock, message, '❌');

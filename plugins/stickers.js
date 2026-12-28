@@ -459,7 +459,8 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, creator
         const sticker = await addExifMetadata(downloaded.webp, creatorName);
         await withUploadRetry(sock, () => sock.sendMessage(message.key.remoteJid,
           { sticker, secureMetaServiceLabel: true }, { quoted: message }));
-        return sendReaction(sock, message, '✅');
+        await sendReaction(sock, message, '✅');
+        return true;
       }
       input = filepathTemp('stk_image', '.webp');
       await fs.writeFile(input, downloaded.webp);
@@ -471,6 +472,7 @@ async function stickerFromLink({ message, sock, reply, fail, link, body, creator
         overlayText, withSound: downloaded.isVideo, creatorName, preFilter, maxSeconds,
       });
     });
+    return true;
   } catch (error) {
     if (error instanceof FfmpegBusyError) return sendReaction(sock, message, '🕐');
     logger.error('Error en #s con link');
@@ -544,6 +546,7 @@ const handler = async (message, sock, reply, _isGroup, _body, owner = false) => 
       sock, message, reply, input, isVideo: media.isVideo, overlayText: parseOverlayText(body),
       withSound, creatorName, seconds: media.content.seconds, maxSeconds,
     }));
+    return true;
   } catch (error) {
     if (error instanceof FfmpegBusyError) return sendReaction(sock, message, '🕐');
     logger.error('Error en #sticker');

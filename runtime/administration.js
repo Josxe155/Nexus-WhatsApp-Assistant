@@ -34,7 +34,7 @@ module.exports = function createAdministration({
   }
 
   // Ruta administrativa exclusiva: nunca invoca proveedores de IA ni almacena contexto de grupos.
-  async function handleAdminGroup(message,session,body,live){
+  async function handleAdminGroup(message,session,body,live,plugin){
     const jid=message.key.remoteJid,sock=session.sock;
     if(!live||!message.key.fromMe||!sock||session!==state.session)return false;
     const command=body.trim().toLowerCase();
@@ -46,7 +46,7 @@ module.exports = function createAdministration({
     const known=['#estado','#diagnostico','#perfil','#bio','#on','#off','#voz on','#voz off','#ayudaregistro','#help','#ayuda','#verificarowner'].includes(command);
     const action=parseAction(body);
     const contact=!!parseContactIntent(body)||isContactConfirmation({message,text:body,sock,chatId:jid,adminAuthorized:true});
-    if(!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!calls&&!messagesMode&&!isReminderRequest(body))return false;
+    if(!plugin?.ownerOnly&&!registration&&!labelCommand&&!known&&!contact&&!action&&!stats&&!calls&&!messagesMode&&!isReminderRequest(body))return false;
     if(!firstTime(message,session.handledIds))return true;
     // Reservar en el orden de llegada antes de consultar metadatos de red.
     const operation=session.adminQueue.catch(()=>{}).then(async()=>{
@@ -62,6 +62,11 @@ module.exports = function createAdministration({
       const sent=await adminGroup.send(sock,{text:formatWhatsAppText(cleanOutput('*Nexus* '+text))},jid,{quoted:message});
       rememberAssistantReply(jid,sent.key.id,'text');return sent;
     };
+    // Los ajustes de stickers también se administran en el registro verificado.
+    if (plugin?.ownerOnly) {
+      await plugin.handler(message, sock, reply, true, body, true);
+      return true;
+    }
     if(calls){
       try{await reply(await callPolicy.command(calls));}catch{await reply('No pude confirmar el estado de las llamadas en Firebase.');}
       return true;

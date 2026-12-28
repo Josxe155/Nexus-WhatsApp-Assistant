@@ -1,42 +1,20 @@
 const logger = require('../utils/logger');
 const {
-  getSetting, setSetting, allowGroup, removeGroup, STICKER_SECONDS, stickerSeconds,
+  getSetting, setSetting, allowGroup, removeGroup, allowAllGroups, STICKER_SECONDS, stickerSeconds,
 } = require('../config/settings');
 
+const { STICKER_LIMIT_TEXT } = require('../utils/rateLimit');
+
 const OPTIONS = {
-  '#grupos': {
-    key: 'groups',
-    name: 'grupos',
-    on: '*✅ Grupos activados*\n\nSolo menú y stickers quedan habilitados en grupos autorizados. La IA nunca responde en grupos.',
-    off: '*✅ Grupos desactivados*\n\nSe restringe el acceso a menú y stickers en grupos; la IA sigue bloqueada siempre.',
-    states: ['Activo ✅', 'Inactivo ❌'],
-    already: {
-      on: '*ⓘ Sin cambios*\n\nEl bot ya estaba activado en grupos.',
-      off: '*ⓘ Sin cambios*\n\nEl bot ya estaba desactivado en grupos.',
-    },
-  },
   '#privado': {
     key: 'private',
-    name: 'chats privados',
-    on: '*✅ Chats privados activados*\n\nEl bot ya está habilitado en chats privados.',
-    off: '*✅ Chats privados desactivados*\n\nEl bot dejará de responder en chats privados. Como dueño, puedes seguir utilizándolo.',
+    name: 'stickers en privado',
+    on: '*✅ Stickers privados activados*\n\nLos usuarios pueden crear stickers en privado.',
+    off: '*✅ Stickers privados desactivados*\n\nLos usuarios no podrán utilizar el creador en privado. Como dueño, puedes seguir utilizándolo.',
     states: ['Activo ✅', 'Inactivo ❌'],
     already: {
-      on: '*ⓘ Sin cambios*\n\nEl bot ya estaba activado en chats privados.',
-      off: '*ⓘ Sin cambios*\n\nEl bot ya estaba desactivado en chats privados.',
-    },
-  },
-  '#limite': {
-    key: 'rateLimit',
-    name: 'límites',
-    on: '*✅ Límites activados*\n\nLos límites de comandos están habilitados.',
-    off: '*✅ Límites desactivados*\n\nLos límites de comandos se han desactivado.\n\n'
-      + '*Protección del número:* se mantiene el límite de 10 comandos cada 10 s por persona.\n\n'
-      + '_Para volver a activarlos:_ `#limite on`',
-    states: ['Activados ✅', 'Desactivados ❌'],
-    already: {
-      on: '*ⓘ Sin cambios*\n\nLos límites de comandos ya estaban activados.',
-      off: '*ⓘ Sin cambios*\n\nLos límites de comandos ya estaban desactivados.\n\n_Para activarlos:_ `#limite on`',
+      on: '*ⓘ Sin cambios*\n\nEl creador ya estaba activado en privado.',
+      off: '*ⓘ Sin cambios*\n\nEl creador ya estaba desactivado en privado.',
     },
   },
   '#s-links': {
@@ -69,86 +47,71 @@ async function fetchGroups(sock) {
     .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }) || a.id.localeCompare(b.id));
 }
 
+function groupStatus() {
+  const count = getSetting('allowedGroups').length;
+  const selection = count ? `${count} grupo(s) seleccionado(s)` :
+    getSetting('restrictGroups') ? 'ningún grupo seleccionado' : 'todos los grupos';
+  return `Stickers en grupos: ${getSetting('groups') ? 'ON' : 'OFF'} · ${selection}.`;
+}
+
+function limitsStatus() {
+  const on = getSetting('rateLimit');
+  return [
+    `Límites de stickers: ${on ? 'ON' : 'OFF'}.`,
+    on ? `Cada persona puede crear ${STICKER_LIMIT_TEXT} entre todos los chats.` :
+      'Sin cuota de stickers. Se mantiene la protección de 10 comandos por persona cada 10 segundos.',
+    'Usa `#limites on` o `#limites off`.',
+  ].join('\n');
+}
+
 async function listGroups(sock, reply) {
   const groups = await fetchGroups(sock);
-  if (!groups.length) return reply('*ⓘ No hay grupos*\n\nEl bot no pertenece a ningún grupo.');
+  if (!groups.length) return reply('El bot no pertenece a ningún grupo.');
   const allowed = getSetting('allowedGroups');
-  const lines = groups.map((g, i) => `${i + 1}. ${g.name}${allowed.includes(g.id) ? ' ✅' : ''}`);
-  let footer = allowed.length
-    ? '_✅ = Grupo permitido._\n\n› `#permitir <número>` — Habilitar un grupo.\n› `#quitar <número>` — Quitar un grupo.'
-    : '*Estado:* Todos los grupos habilitados.\n\nUsa `#permitir <número>` para limitar el acceso a los grupos que elijas.';
-  if (getSetting('groups') === false) footer = '*Estado:* Ningún grupo habilitado.\n\nUsa `#grupos on` para activar el bot en grupos.';
-  return reply(['', '╭─「 *LISTA DE GRUPOS* 」', '╰─ _Administrar acceso_', '', ...lines, '', footer].join('\n'));
+  const all = !getSetting('restrictGroups') && !allowed.length;
+  const lines = groups.map((g, i) => `${i + 1}. ${g.name}${all || allowed.includes(g.id) ? ' ✅' : ''}`);
+  return reply(['*GRUPOS DEL CREADOR DE STICKERS*', groupStatus(), ...lines, '',
+    '✅ Seleccionado. Solo funciona con `#grupos on`.',
+    'Elige por número con `#permitir 2` o `#quitar 2`.',
+    'La primera selección restringe los stickers a los grupos elegidos.',
+  ].join('\n'));
 }
 
-async function pickGroup(sock, reply, message, isGroup, arg, cmd) {
-  if (!arg) {
-    if (!isGroup) {
-      await reply(`*ⓘ Selecciona un grupo*\n\n› Ejemplo: \`${cmd} 1\`\n\nConsulta los números disponibles con \`#listagrupos\`.`);
-      return null;
-    }
-    const id = message.key.remoteJid;
-    const found = (await fetchGroups(sock)).find((g) => g.id === id);
-    return found || { id, name: 'este grupo' };
-  }
-  const n = Number(arg);
-  const groups = await fetchGroups(sock);
-  if (!Number.isInteger(n) || n < 1 || n > groups.length) {
-    await reply('*⚠️ Grupo no encontrado*\n\nNo existe un grupo con ese número. Consulta `#listagrupos`.');
-    return null;
-  }
-  return groups[n - 1];
+async function changeGroup(sock, reply, cmd, arg) {
+  if (!/^[1-9]\d*$/.test(arg || '')) return reply(`Usa \`${cmd} 2\`. Consulta los números con \`#listagrupos\`.`);
+  const group = (await fetchGroups(sock))[Number(arg) - 1];
+  if (!group) return reply('Grupo no encontrado. Consulta `#listagrupos`.');
+  const add = cmd === '#permitir';
+  const changed = add ? allowGroup(group.id) : removeGroup(group.id);
+  const lines = [changed ? `${group.name}: ${add ? 'añadido a' : 'retirado de'} la selección de stickers.` :
+    `${group.name}: ${add ? 'ya estaba seleccionado' : 'no estaba en la selección'}.`, groupStatus()];
+  if (!getSetting('groups')) lines.push('La selección está guardada. Actívala con `#grupos on`.');
+  if (!getSetting('allowedGroups').length) lines.push('Usa `#permitir 2` para seleccionar un grupo o `#grupos todos` para permitirlos todos.');
+  return reply(lines.join('\n'));
 }
 
-async function permit(sock, reply, message, isGroup, arg) {
-  const group = await pickGroup(sock, reply, message, isGroup, arg, '#permitir');
-  if (!group) return;
-  const first = !getSetting('allowedGroups').length;
-  if (!allowGroup(group.id)) return reply(`*ⓘ Sin cambios*\n\nEl grupo *${group.name}* ya estaba permitido.`);
-  return reply(first
-    ? `*✅ Acceso restringido a un grupo*\n\n› Grupo permitido: ${group.name}\n\nEl bot dejará de responder en los demás grupos.`
-    : `*✅ Grupo permitido*\n\n› Grupo: ${group.name}\n\nEl bot también responderá en este grupo.`);
+function adminMenu(linked) {
+  return [
+    '*NEXUS · MENÚ DEL DUEÑO*',
+    ...(linked ? ['', '*CHATBOT NEXUS · SOLO PRIVADOS*',
+      'El chatbot permanece apagado en todos los grupos.',
+      '• #on / #off — Activar texto o apagar respuestas automáticas.',
+      '• #voz on / #voz off — Activar voz o volver a texto.',
+      '• #mute / #unmute — Silenciar o reactivar el chat privado actual.',
+      'Si vinculaste el registro administrativo, usa allí los controles globales.'] : []),
+    '', '*CREADOR DE STICKERS*', groupStatus(),
+    '• #grupos on / #grupos off — Activar o pausar los grupos sin borrar la selección.',
+    '• #listagrupos — Consultar los números de los grupos.',
+    '• #permitir 2 — Permitir el grupo 2. La primera selección excluye a los demás.',
+    '• #quitar 2 — Retirar el grupo 2. Si era el último, ninguno queda permitido.',
+    '• #grupos todos — Restablecer la selección a todos.',
+    '• #privado on / #privado off — Acceso al creador en privado.',
+    '• #s-links on / #s-links off — Stickers desde enlaces.',
+    '• #paquete "nombre" "autor" — Personalizar los stickers.',
+    '• #duracion 20 — Ajustar segundos. Usa #duracion para consultar.',
+    '', limitsStatus(),
+  ].join('\n');
 }
-
-async function remove(sock, reply, message, isGroup, arg) {
-  const group = await pickGroup(sock, reply, message, isGroup, arg, '#quitar');
-  if (!group) return;
-  if (!removeGroup(group.id)) return reply(`*ⓘ Sin cambios*\n\nEl grupo *${group.name}* no estaba en la lista de grupos permitidos.`);
-  return reply(getSetting('allowedGroups').length
-    ? `*✅ Grupo deshabilitado*\n\n› Grupo: ${group.name}\n\nEl bot dejará de responder en este grupo.`
-    : `*✅ Grupo eliminado de la lista*\n\n› Grupo: ${group.name}\n\nNo quedan grupos seleccionados. El bot vuelve a funcionar en todos los grupos.`);
-}
-
-const ADMIN_MENU = [
-  '',
-  '╭─「 *NEXUS ASSISTANT · ADMINISTRACIÓN* 」',
-  '╰─ _Menú para el dueño_',
-  '',
-  '› *#on* / *#off*',
-  '   Solo texto / apagar IA global desde privado.',
-  '› *#mute* / *#unmute*',
-  '   Silenciar o habilitar el chat actual.',
-  '› *#voz on*',
-  '   Activar solo voz global en privado.',
-  '› *#grupos on/off*',
-  '   Administrar acceso a stickers y menú, nunca a la IA.',
-  '› *#privado on/off*',
-  '   Activar o desactivar en privado.',
-  '› *#listagrupos*',
-  '   Consultar grupos.',
-  '› *#permitir <número>*',
-  '   Permitir un grupo.',
-  '› *#quitar <número>*',
-  '   Quitar un grupo.',
-  '› *#limite on/off*',
-  '   Activar o desactivar los límites.',
-  '› *#s-links on/off*',
-  '   Activar o desactivar stickers desde links.',
-  '› *#paquete "nombre" "autor"*',
-  '   Personalizar los stickers nuevos.',
-  '› *#duracion*',
-  '   Duración de stickers de video.',
-].join('\n');
 
 const MAX_PACK_TEXT = 60;
 
@@ -224,14 +187,14 @@ function durationStatus() {
     `› Dueño: hasta ${own} s.`,
     forAll
       ? `› Usuarios: hasta ${own} s, igual que el dueño.`
-      : `› Usuarios: hasta ${STICKER_SECONDS.member} s, fijo.`,
+      : `› Usuarios: hasta ${stickerSeconds(false)} s.`,
     '',
     '*Comandos disponibles*',
     forAll
       ? `› \`#duracion <segundos>\` — Cambiar la duración del dueño y de los usuarios (${STICKER_SECONDS.min} a ${STICKER_SECONDS.max} s).`
-      : `› \`#duracion <segundos>\` — Cambiar la duración del dueño (${STICKER_SECONDS.min} a ${STICKER_SECONDS.max} s). Los usuarios se quedan en ${STICKER_SECONDS.member} s.`,
+      : `› \`#duracion <segundos>\` — Cambiar la duración del dueño (${STICKER_SECONDS.min} a ${STICKER_SECONDS.max} s). Para usuarios se aplica el menor entre la duración del dueño y ${STICKER_SECONDS.member} s.`,
     forAll
-      ? `› \`#duracion todos off\` — Regresar a los usuarios a ${STICKER_SECONDS.member} s.`
+      ? `› \`#duracion todos off\` — Regresar a los usuarios a un máximo de ${STICKER_SECONDS.member} s.`
       : '› `#duracion todos on` — Dar a los usuarios la misma duración que el dueño.',
     '',
     '_Los stickers más largos se generan con menor calidad para no superar 1 MB._',
@@ -250,7 +213,7 @@ function setDuration(reply, arg, arg2) {
     }
     setSetting('longForAll', on);
     return reply(on
-      ? `*✅ Duración extendida para usuarios*\n\nLos usuarios también podrán crear stickers de video de hasta *${stickerSeconds(false)} s*.\n\n_Desde ahora, \`#duracion <segundos>\` cambia la duración del dueño y de los usuarios._\n\n_Para regresarlos a ${STICKER_SECONDS.member} s:_ \`#duracion todos off\``
+      ? `*✅ Duración extendida para usuarios*\n\nLos usuarios también podrán crear stickers de video de hasta *${stickerSeconds(false)} s*.\n\n_Desde ahora, \`#duracion <segundos>\` cambia la duración del dueño y de los usuarios._\n\n_Para volver al máximo de ${STICKER_SECONDS.member} s:_ \`#duracion todos off\``
       : `*✅ Duración restablecida*\n\nLos stickers de video de los usuarios vuelven a tener una duración máxima de *${stickerSeconds(false)} s*.\n\n_Para compartir la duración del dueño:_ \`#duracion todos on\``);
   }
   const n = /^\d+s?$/.test(arg) ? parseInt(arg, 10) : NaN;
@@ -263,7 +226,7 @@ function setDuration(reply, arg, arg2) {
     '*✅ Duración actualizada*',
     '',
     `› Dueño: hasta ${n} s.`,
-    forAll ? `› Usuarios: hasta ${n} s, igual que el dueño.` : `› Usuarios: hasta ${STICKER_SECONDS.member} s, sin cambios.`,
+    forAll ? `› Usuarios: hasta ${n} s, igual que el dueño.` : `› Usuarios: hasta ${stickerSeconds(false)} s.`,
     ...(forAll ? [] : ['', `_Para dar a los usuarios los mismos ${n} s:_ \`#duracion todos on\``]),
   ].join('\n'));
 }
@@ -271,17 +234,20 @@ function setDuration(reply, arg, arg2) {
 const handler = async (message, sock, reply, isGroup, body) => {
   if (body.trim().split(/\s+/, 1)[0].toLowerCase() === '#paquete') return setPack(reply, body);
   const [cmd, arg, arg2] = body.trim().toLowerCase().split(/\s+/);
-  if (cmd === '#menu-owner') return reply(ADMIN_MENU);
+  if (cmd === '#menu-owner') return reply(adminMenu(message.key?.fromMe));
   if (cmd === '#duracion' || cmd === '#duración') return setDuration(reply, arg, arg2);
-  const groupCmd = { '#listagrupos': listGroups, '#permitir': permit, '#quitar': remove }[cmd];
-  if (groupCmd) {
-    try {
-      return await groupCmd(sock, reply, message, isGroup, arg);
-    } catch (e) {
-      logger.error(`Error en ${cmd}: ${e?.stack || e}`);
-      return reply('*❌ Error al consultar grupos*\n\nNo se pudo obtener la lista de grupos. Inténtalo de nuevo.');
-    }
+  if (cmd === '#grupos') {
+    if (arg === 'todos' && !arg2) allowAllGroups();
+    else if (['on','off'].includes(arg) && !arg2) setSetting('groups', arg === 'on');
+    return reply([groupStatus(), 'Usa `#grupos on` o `#grupos off`. Consulta `#listagrupos` para elegir los grupos.',
+      'El chatbot siempre está desactivado en grupos.'].join('\n'));
   }
+  if (['#limite','#limites','#límite','#límites'].includes(cmd)) {
+    if (['on','off'].includes(arg) && !arg2) setSetting('rateLimit', arg === 'on');
+    return reply(limitsStatus());
+  }
+  if (cmd === '#listagrupos') return listGroups(sock, reply);
+  if (cmd === '#permitir' || cmd === '#quitar') return changeGroup(sock, reply, cmd, arg);
   const opt = OPTIONS[cmd];
   if (arg === 'on' || arg === 'off') {
     if ((getSetting(opt.key) !== false) === (arg === 'on')) return reply(opt.already[arg]);
@@ -293,7 +259,13 @@ const handler = async (message, sock, reply, isGroup, body) => {
 
 module.exports = {
   command: '#grupos',
-  aliases: ['#privado', '#limite', '#s-links', '#listagrupos', '#permitir', '#quitar', '#paquete', '#duracion', '#duración', '#menu-owner'],
+  aliases: ['#privado', '#limite', '#limites', '#límite', '#límites', '#s-links', '#listagrupos', '#permitir', '#quitar', '#paquete', '#duracion', '#duración', '#menu-owner'],
   ownerOnly: true,
-  handler,
+  async handler(...args) {
+    try { return await handler(...args); }
+    catch {
+      logger.error('[Stickers] No se pudo completar el comando del dueño.');
+      return args[2]('No pude confirmar la operación. Revisa la conexión y los permisos de almacenamiento del bot.');
+    }
+  },
 };

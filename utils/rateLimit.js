@@ -8,16 +8,20 @@ const GROUP_WINDOW_MS = 10 * 1000;
 const GROUP_MAX       = 25;
 const STICKER_WINDOW_MS = 60 * 60 * 1000;
 const STICKER_MAX       = 15;
+const STICKER_MINUTE_MAX = 5;
+const STICKER_LIMIT_TEXT = `${STICKER_MINUTE_MAX} por minuto y ${STICKER_MAX} por hora`;
+const pending = new Map();
 const NOTICE_GAP_MS     = 30 * 1000;
 
 const HEAVY_COMMANDS = new Set(['#s+a', '#tomp4', '#stickertovideo', '#s2mp4', '#cmp3', '#recortar', '#1:1', '#1x1', '#square']);
 
-const STICKER_COMMANDS = new Set(['#s', '#sticker', '#stiker', '#s+a']);
+const STICKER_COMMANDS = new Set(['#s', '#sticker', '#stiker', '#s+a', '#s-audio', '#sonido', '#s-name']);
 
 const windows = {
   user:    { ms: USER_WINDOW_MS,    max: USER_MAX,    hits: new Map() },
   heavy:   { ms: HEAVY_WINDOW_MS,   max: HEAVY_MAX,   hits: new Map() },
   group:   { ms: GROUP_WINDOW_MS,   max: GROUP_MAX,   hits: new Map() },
+  stickerMinute: { ms: 60000, max: STICKER_MINUTE_MAX, hits: new Map() },
   sticker: { ms: STICKER_WINDOW_MS, max: STICKER_MAX, hits: new Map() },
 };
 const gaps = {
@@ -58,10 +62,20 @@ function limited(reason, remainingMs, noticeId) {
   return { limited: true, reason, remaining, noticeId };
 }
 
-function checkRateLimit(userId, { chatId, isGroup = false, heavy = false, sticker = false, exempt = false, full = true } = {}) {
+function checkRateLimit(userId, { chatId, isGroup = false, heavy = false, sticker = false, reserve = false, exempt = false, full = true } = {}) {
   if (exempt) return { limited: false };
   const now = Date.now();
 
+  // El mismo remitente comparte cupo entre todos los grupos y su chat privado.
+  if (full && sticker) {
+    for (const reason of ['sticker', 'stickerMinute']) {
+      const win = windows[reason];
+      const hits = recent(win, userId, now);
+      if (hits.length + (pending.get(userId) || 0) >= win.max) {
+        return limited(reason, hits.length ? hits[0] + win.ms - now : 1000, reason + ':' + userId);
+      }
+    }
+  }
   if (full) {
     const active = heavy ? ['cooldown', 'heavyCooldown'] : ['cooldown'];
     for (const reason of active) {
@@ -74,7 +88,6 @@ function checkRateLimit(userId, { chatId, isGroup = false, heavy = false, sticke
   if (full && isGroup && chatId) checks.push(['group', chatId]);
   checks.push(['user', userId]);
   if (full && heavy) checks.push(['heavy', userId]);
-  if (full && sticker) checks.push(['sticker', userId]);
 
   for (const [reason, id] of checks) {
     const win = windows[reason];
@@ -94,10 +107,32 @@ function checkRateLimit(userId, { chatId, isGroup = false, heavy = false, sticke
     gaps.cooldown.last.set(userId, now);
     if (heavy) gaps.heavyCooldown.last.set(userId, now);
   }
+  if (!full || !sticker) return { limited: false };
+
+  // Reservar antes de descargar. Solo una entrega confirmada consume el cupo.
+  pending.set(userId, (pending.get(userId) || 0) + 1);
+  let done = false;
+  function finish(sent) {
+    if (done) return;
+    done = true;
+    const left = pending.get(userId) - 1;
+    if (left) pending.set(userId, left);
+    else pending.delete(userId);
+    if (!sent) return;
+    const at = Date.now();
+    for (const win of [windows.sticker, windows.stickerMinute]) {
+      const hits = recent(win, userId, at);
+      hits.push(at);
+      win.hits.set(userId, hits);
+    }
+  }
+  if (reserve) return { limited: false, finish };
+  finish(true);
   return { limited: false };
 }
 
 function rateLimitMessage({ reason, remaining }) {
+  if (reason === 'stickerMinute') return `*🕐 Límite de stickers*\n\nMáximo ${STICKER_LIMIT_TEXT} entre todos tus chats. Se incluyen los que están en proceso. Inténtalo en ${remaining} s.`;
   if (reason === 'sticker') return `*🕐 Límite por hora alcanzado*\n\n› Límite: ${STICKER_MAX} stickers por hora.\n› Tiempo restante: ${Math.ceil(remaining / 60)} min.\n\nPodrás crear más stickers cuando termine la espera.`;
   if (reason === 'group') return `*🕐 Grupo ocupado*\n\nEl bot está recibiendo demasiados comandos en este grupo.\n\n_Tiempo de espera: ${remaining} s._`;
   if (reason === 'heavy') return `*🕐 Límite de conversiones*\n\n› Límite: ${HEAVY_MAX} conversiones por minuto.\n› Tiempo de espera: ${remaining} s.`;
@@ -106,4 +141,4 @@ function rateLimitMessage({ reason, remaining }) {
   return `*🕐 Demasiadas solicitudes*\n\nEspera ${remaining} s antes de continuar.`;
 }
 
-module.exports = { checkRateLimit, shouldNotifyLimit, rateLimitMessage, HEAVY_COMMANDS, STICKER_COMMANDS };
+module.exports = { STICKER_LIMIT_TEXT, checkRateLimit, shouldNotifyLimit, rateLimitMessage, HEAVY_COMMANDS, STICKER_COMMANDS };

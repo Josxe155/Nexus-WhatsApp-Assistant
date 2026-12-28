@@ -18,10 +18,10 @@ function loadWith(file, dependencies) {
   return mod.exports;
 }
 
-test('la espera automática de #s+a conserva el aviso del límite de seis conversiones', t => {
+test('el límite de conversiones pesadas se aplica sin consumir stickers', t => {
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
-  const check = () => checkRateLimit('quota-test', { heavy: true, sticker: true });
+  const check = () => checkRateLimit('quota-test', { heavy: true, sticker: false });
   for (let i = 0; i < 6; i++) {
     assert.equal(check().limited, false);
     if (i < 5) now += 5000;

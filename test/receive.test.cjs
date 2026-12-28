@@ -22,7 +22,7 @@ function message(id, chat = firstChat, time = Date.now()) {
   };
 }
 
-async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
+async function startBot(onCommand = noop, { debug = false, linked = true, pairingNumber, requestPairingCode, chatbotEnabled = false, allowed = true, immediateSends = false, stickerLimits = false, muted = false, manualPaused=muted, assistantHandler, menuHandler, adminGroupJid=null, statsRows={}, existingRows={}, callPolicyFixture=null } = {}) {
   const { makeEventBuffer, proto, Browsers } = await import('@whiskeysockets/baileys');
   const startTime = Date.now();
   let now = startTime;
@@ -44,7 +44,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
   let statsReads=0;
   const plugin = {
     command: '#s',
-    aliases: ['#s+a'],
+    aliases: ['#s+a','#sticker','#stiker'],
     handler(msg, sock) {
       handled.push(msg.key);
       return onCommand(msg, sock);
@@ -79,7 +79,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
     pino: () => ({}),
     'qrcode-terminal': {},
     './config': { PAIRING_NUMBER: '' },
-    './config/settings': { isChatAllowed: () => allowed, getSetting: key => key === 'groups' || key === 'private' ? true : false },
+    './config/settings': { isChatAllowed: () => allowed, getSetting: key => key === 'rateLimit' ? stickerLimits : allowed },
     './config/owner': { OWNERS: [], isOwnerMessage: () => false },
     './utils/baileys': { loadBaileys: async () => baileys },
     './utils/common': require('../utils/common'),
@@ -95,9 +95,13 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
     './utils/keyWriteBehind': { useKeyWriteBehind: keys => keys, discardPendingKeys: noop, removeSkippedKeyFiles: noop, installExitFlush: noop },
     './utils/quietSignal': { installQuietSignal: noop },
     './utils/rateLimit': {
-      checkRateLimit: (_id, options) => { limitChecks.push(options); return { limited: false }; }, shouldNotifyLimit: () => false, HEAVY_COMMANDS: new Set(), STICKER_COMMANDS: new Set(),
+      ...require('../utils/rateLimit'),
+      checkRateLimit: (id, options) => {
+        limitChecks.push({id,...options});
+        return stickerLimits ? require('../utils/rateLimit').checkRateLimit(id, options) : {limited:false};
+      },
     },
-    './utils/sendLimiter': require('../utils/sendLimiter'),
+    './utils/sendLimiter': immediateSends ? { installSendLimiter: noop } : require('../utils/sendLimiter'),
     './utils/profileStatus': { updateAssistantProfileStatus: async () => true },
     './utils/soundSticker': { rememberSoundSticker: noop },
     './utils/tempCleaner': { startTempCleaner: noop },
@@ -132,6 +136,7 @@ async function startBot(onCommand = noop, { debug = false, linked = true, pairin
       getExistingConversations:async()=>existingRows,
       getOwnerLabel:async()=>null,
     },
+    './plugins/owner': require('../plugins/owner'),
     './plugins/voice': { command: '#voz', aliases: ['#tts'], handler: plugin.handler },
     './plugins/menu': { command: '#menu', aliases: ['#comandos'], handler: menuHandler||plugin.handler },
     './plugins/assistant': {
@@ -718,4 +723,62 @@ test('la depuración registra volumen y duración sin texto, identificadores ni 
   assert.match(logs, /Recepción notify: 1/);
   assert.match(logs, /\[Comando\] #s \| completado \| \d+ ms/);
   for (const value of [firstChat, 'id-privado', 'texto-confidencial']) assert.ok(!logs.includes(value));
+});
+
+test('la selección de grupos y los límites no habilitan Nexus ni bloquean su chat privado', async()=>{
+  const group='777@g.us';
+  for (const allowed of [false,true]) {
+    const bot=await startBot(noop,{allowed,chatbotEnabled:true,stickerLimits:true});
+    const send=async(id,jid,text,own=false)=>{
+      const m=message(id,jid);
+      m.key.fromMe=own;
+      if(jid===group)m.key.participant=firstChat;
+      m.message={conversation:text};
+      await bot.deliver('notify',m);
+    };
+    await send('chat',firstChat,'hola');
+    await send('voice',firstChat,'#voz');
+    await send('mention',group,'@Nexus hola');
+    await send('manual',group,'#chat hola');
+    await send('own',group,'#voz on',true);
+    assert.deepEqual(bot.aiHandled,['chat']);
+    assert.equal(bot.limitChecks.length,0);
+    await send('group',group,'#sticker');
+    await send('own-sticker',group,'#sticker',true);
+    assert.equal(bot.handled.filter(k=>k.remoteJid===group).length, allowed?2:0);
+    assert.equal(bot.limitChecks.length,allowed?2:0);
+  }
+});
+
+test('los controles de stickers solo se muestran al propietario en privado o en su registro verificado',async()=>{
+  const group='777@g.us',bot=await startBot(noop,{allowed:false,adminGroupJid:group,immediateSends:true});
+  const send=(id,remoteJid,fromMe)=>bot.deliver('notify',{
+    key:{id,remoteJid,fromMe},message:{conversation:'#limites'},messageTimestamp:Math.floor(Date.now()/1000)
+  });
+  await send('peer',firstChat,false);
+  await send('foreign','888@g.us',true);
+  await send('member',group,false);
+  assert.equal(bot.sent.length,0);
+  await send('admin',group,true);
+  await send('private',firstChat,true);
+  assert.equal(bot.sent.length,2);
+  assert.ok(bot.sent.every(x=>x.content.text.includes('Límites de stickers')));
+  assert.deepEqual(bot.controlEvents,[]);
+  assert.equal(bot.limitChecks.length,0);
+});
+
+test('cinco stickers entre privado y grupo agotan el mismo cupo aunque cambie el alias o el JID',async t=>{
+  let at=Date.now();
+  t.mock.method(Date,'now',()=>at);
+  const bot=await startBot(()=>true,{stickerLimits:true,immediateSends:true});
+  for (const [i,cmd] of ['#s','#sticker','#stiker','#s+a','#sticker','#s'].entries()) {
+    const m=message('quota'+i,i%2?'700@g.us':'5551234567@s.whatsapp.net');
+    if(i%2)Object.assign(m.key,{participant:'42000000@lid',participantAlt:'5551234567:2@s.whatsapp.net'});
+    m.message={conversation:cmd};
+    await bot.deliver('notify',m);
+    at+=6000;
+  }
+  assert.equal(bot.handled.length,5);
+  assert.match(bot.sent.at(-1).content.text,/5 por minuto/);
+  assert.equal(new Set(bot.limitChecks.map(check=>check.id)).size,1);
 });

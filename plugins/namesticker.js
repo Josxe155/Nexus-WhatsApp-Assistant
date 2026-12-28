@@ -232,7 +232,7 @@ const handler = async (message, sock, reply) => {
       if (audio) {
         try {
           await sendSoundSticker(sock, chat, { sticker: resultBuf, audio }, { quoted: message });
-          return;
+          return true;
         } catch (e) {
           // Baileys rechaza audios de más de 1 MB o 30 s, en ese caso se envía sin sonido
           if (e?.output?.statusCode !== 400) throw e;
@@ -248,7 +248,7 @@ const handler = async (message, sock, reply) => {
       height,
       width,
     }, { quoted: message });
-
+    return true;
   } catch (e) {
     logger.error(`[s-name] ${e.stack || e.message}`);
     reply('*❌ Error al personalizar*\n\nNo se pudo cambiar el nombre del sticker.');

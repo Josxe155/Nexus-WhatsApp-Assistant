@@ -4,7 +4,7 @@ const path = require('path');
 const SETTINGS_FILE = path.join(__dirname, 'settings.json');
 const STICKER_SECONDS = { min: 5, max: 30, owner: 30, member: 12 };
 const DEFAULTS = {
-  groups: true, private: true, rateLimit: false, allowedGroups: [], packName: '𝐍𝐞𝐱𝐮𝐬 𝐀𝐬𝐬𝐢𝐬𝐭𝐚𝐧𝐭', packAuthor: 'Nexus',
+  groups: true, private: true, rateLimit: false, allowedGroups: [], restrictGroups: false, packName: '𝐍𝐞𝐱𝐮𝐬 𝐀𝐬𝐬𝐢𝐬𝐭𝐚𝐧𝐭', packAuthor: 'Nexus',
   stickerSeconds: STICKER_SECONDS.owner, longForAll: false,
 };
 
@@ -13,6 +13,7 @@ const BACKUP = SETTINGS_FILE + '.bak';
 function validate(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
       !['groups', 'private', 'rateLimit'].every(key => typeof data[key] === 'boolean') ||
+      (data.restrictGroups !== undefined && typeof data.restrictGroups !== 'boolean') ||
       !Array.isArray(data.allowedGroups) ||
       !data.allowedGroups.every(id => typeof id === 'string' && id.endsWith('@g.us'))) {
     throw new Error('Ajustes de acceso inválidos');
@@ -78,20 +79,24 @@ function setSetting(name, value) {
 
 function allowGroup(id) {
   if (settings.allowedGroups.includes(id)) return false;
-  setSetting('allowedGroups', [...settings.allowedGroups, id]);
+  save({ ...settings, restrictGroups: true, allowedGroups: [...settings.allowedGroups, id] });
   return true;
 }
 
 function removeGroup(id) {
   if (!settings.allowedGroups.includes(id)) return false;
-  setSetting('allowedGroups', settings.allowedGroups.filter(group => group !== id));
+  save({ ...settings, restrictGroups: true, allowedGroups: settings.allowedGroups.filter(group => group !== id) });
   return true;
+}
+
+function allowAllGroups() {
+  save({ ...settings, restrictGroups: false, allowedGroups: [] });
 }
 
 function isChatAllowed(isGroup, chatId) {
   if (!isGroup) return settings.private !== false;
   if (settings.groups === false) return false;
-  return !settings.allowedGroups.length || settings.allowedGroups.includes(chatId);
+  return (!settings.restrictGroups && !settings.allowedGroups.length) || settings.allowedGroups.includes(chatId);
 }
 
 function ownerStickerSeconds() {
@@ -106,5 +111,5 @@ function stickerSeconds(owner) {
 }
 
 module.exports = {
-  getSetting, setSetting, allowGroup, removeGroup, isChatAllowed, STICKER_SECONDS, stickerSeconds,
+  getSetting, setSetting, allowGroup, removeGroup, allowAllGroups, isChatAllowed, STICKER_SECONDS, stickerSeconds,
 };

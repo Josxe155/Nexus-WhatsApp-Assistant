@@ -3,7 +3,6 @@
 require('./utils/quietSignal').installQuietSignal();
 const logger = require('./utils/logger');
 const { getMessageContent, unwrapMessage, dualUploadParentId } = require('./utils/common');
-const { getSetting } = require('./config/settings');
 const { createSyncedContext } = require('./services/owner-conversations');
 const { createCallPolicy } = require('./services/call-policy');
 const { createSpamProtection } = require('./services/spam-protection');
@@ -53,14 +52,14 @@ const reminderService=createReminderService({
     const dest=await reminderDestination(session.sock,chatId);
     if(!dest)return false;
     if(dest.endsWith('@g.us'))return true;
-    return getSetting('private')!==false&&await isChatbotEnabled()&&!await isChatMuted(chatId);
+    return await isChatbotEnabled()&&!await isChatMuted(chatId);
   },
   send:async(chatId,content)=>{
     const session=state.session;
     if(!session.connected||!session.sock)throw Error('Entrega no disponible.');
     const dest=await reminderDestination(session.sock,chatId);
     if(!dest||session!==state.session||!session.connected)throw Error('Conexión no disponible.');
-    if(!dest.endsWith('@g.us')&&(getSetting('private')===false||!await isChatbotEnabled()||await isChatMuted(chatId)))throw Error('Entrega pausada.');
+    if(!dest.endsWith('@g.us')&&(!await isChatbotEnabled()||await isChatMuted(chatId)))throw Error('Entrega pausada.');
     const sent=dest.endsWith('@g.us')?await adminGroup.send(session.sock,content,dest):await session.sock.sendMessage(dest,content);
     if(!sent?.key?.id)throw Error('Entrega no confirmada.');
     rememberAssistantReply(dest,sent.key.id,'text');

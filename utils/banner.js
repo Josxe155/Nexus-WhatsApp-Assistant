@@ -58,9 +58,9 @@ function version() {
 }
 
 function groupsText() {
-  if (getSetting('groups') === false) return 'Solo el dueño · Grupos desactivados';
+  if (getSetting('groups') === false) return 'Desactivados';
   const n = (getSetting('allowedGroups') || []).length;
-  if (!n) return 'Todos los grupos';
+  if (!n) return getSetting('restrictGroups') ? 'Sin grupos seleccionados' : 'Todos los grupos';
   return n === 1 ? '1 grupo permitido' : `${n} grupos permitidos`;
 }
 
@@ -92,7 +92,7 @@ async function printBanner() {
     ...row('Runtime', `Node.js ${process.versions.node}`),
     ...row('Dispositivo', 'Nexus'),
     ...row('Motor multimedia', `ffmpeg: ${ffmpeg}`),
-    `${bar('├─')} Configuración`,
+    `${bar('├─')} Creador de stickers`,
     ...row('Grupos', groupsText()),
     ...row('Privados', privateText()),
     ...row('Límites', limitsText()),
